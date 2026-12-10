@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Beauty Beauty — three-view simulator &amp; AI Evaluation Lab</title>
+<meta name="description" content="Interactive case study: a beauty marketplace with Customer, Salon and Admin apps running side by side on simulated data, plus a 300-case AI Evaluation Lab with release gates.">
+<style>
+@font-face{font-family:Manrope;src:url(fonts/Manrope-VariableFont_wght.ttf) format('truetype');font-weight:200 800;font-display:swap}
+:root{--purple:#35006f;--magenta:#f000d8;--ink:#140129;--line:#e3dcee;--muted:#625e69}
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;font-family:Manrope,system-ui,Arial,sans-serif;color:var(--ink);background:radial-gradient(ellipse at 30% 0,#e6d6f8,#f5effb 60%)}
+header{padding:56px 24px 24px;max-width:980px;margin:0 auto}
+h1{margin:0;font-size:clamp(34px,6vw,56px);letter-spacing:-.06em;color:var(--purple);line-height:1}
+h1 span{color:var(--magenta)}
+.lead{max-width:640px;margin:16px 0 0;font-size:17px;line-height:1.55;color:#3b2f4d}
+main{max-width:980px;margin:0 auto;padding:8px 24px 56px;display:grid;gap:18px}
+.hero{display:block;text-decoration:none;color:#fff;background:linear-gradient(120deg,#1d0a33,#35006f);border-radius:24px;padding:28px;box-shadow:0 18px 40px #35006f33}
+.hero b{display:block;font-size:22px;letter-spacing:-.03em}.hero span{display:block;margin-top:6px;opacity:.85;line-height:1.5;max-width:560px}
+.hero i{display:inline-block;margin-top:16px;font-style:normal;font-weight:800;background:var(--magenta);color:#1a0030;border-radius:12px;padding:10px 16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.card{display:block;text-decoration:none;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:18px;padding:18px}
+.card:hover,.hero:hover{transform:translateY(-1px)}.card:focus-visible,.hero:focus-visible{outline:3px solid var(--magenta);outline-offset:2px}
+.card b{display:block;font-size:15px}.card span{display:block;margin-top:4px;font-size:13px;color:var(--muted);line-height:1.45}
+h2{margin:10px 0 0;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--purple)}
+.note{background:#fff;border:1px solid var(--line);border-radius:18px;padding:18px;font-size:13.5px;line-height:1.6;color:#3b2f4d}
+.note ul{margin:8px 0 0;padding-left:18px}
+footer{max-width:980px;margin:0 auto;padding:0 24px 40px;font-size:12px;color:var(--muted)}
+</style></head><body>
+<header>
+  <h1>beauty<span>·</span>beauty</h1>
+  <p class="lead">A beauty marketplace and salon operating system, shown as one connected product: a customer books, the salon runs the day, the admin sees the money and the risk. Everything below runs in your browser on simulated data.</p>
+</header>
+<main>
+  <a class="hero" href="simulator.html">
+    <b>Three-view simulator</b>
+    <span>Customer, Salon and Admin side by side, live-synced. Run scenarios: happy path, declined payment with retry or cancel, two customers racing for one slot, salon delay, cancellation and no-show.</span>
+    <i>Open the simulator →</i>
+  </a>
+  <h2>Open one app full screen</h2>
+  <div class="grid">
+    <a class="card" href="app.html?as=customer"><b>Customer app</b><span>Discover salons, book with simulated payment, retry, reschedule, review.</span></a>
+    <a class="card" href="app.html?as=seller"><b>Salon app</b><span>Calendar, check-in with code, delays, no-shows, team and services.</span></a>
+    <a class="card" href="admin.html?as=admin"><b>Admin console</b><span>Ledger, verification, issues, and the AI Evaluation Lab (under “AI Evaluation Lab” in the menu).</span></a>
+  </div>
+  <h2>AI Evaluation Lab</h2>
+  <div class="grid">
+    <a class="card" href="admin.html?as=admin"><b>Run the lab (Admin → AI Evaluation Lab)</b><span>300 cases in 9 groups, deterministic graders and release gates. Compare the “grounded” and “weak” variants to see a blocked release.</span></a>
+    <a class="card" href="ai-eval-lab-review.html"><b>Manual review table</b><span>Every case, expected outcome and result in one filterable page.</span></a>
+  </div>
+  <div class="note"><b>What is real and what is simulated</b>
+    <ul>
+      <li>Booking rules (staff skills, shifts, breaks, resources, double-booking, price checks) are the same as in the server version, ported to run in the browser.</li>
+      <li>Payments are simulated: success or decline only. No real money, no card details, no accounts, no passwords.</li>
+      <li>Data lives in your browser (localStorage) and is shared between the three screens. Nothing is sent to a server. “Reset demo data” in the simulator starts over.</li>
+      <li>The AI concierge and graders are deterministic demo logic, not a live language model.</li>
+    </ul>
+  </div>
+</main>
+<footer>Design case study · SAR · all data is fictional.</footer>
+</body></html>
