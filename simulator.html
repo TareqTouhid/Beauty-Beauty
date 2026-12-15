@@ -12,7 +12,7 @@ button{cursor:pointer;border:0;border-radius:10px;padding:9px 13px;font-weight:7
 .phone{width:392px;height:760px;border-radius:30px;overflow:hidden;border:6px solid #1d0a33;background:#fff;box-shadow:0 18px 40px #35006f33}
 .phone iframe{width:100%;height:100%;border:0}
 .desk{height:760px;border-radius:14px;overflow:hidden;border:6px solid #1d0a33;background:#fff;box-shadow:0 18px 40px #35006f33;position:relative}
-.desk iframe{width:1280px;height:960px;border:0;transform-origin:0 0}
+.desk iframe{position:absolute;left:0;top:0;width:1280px;height:960px;border:0;transform-origin:0 0}.wrap{justify-content:center}
 .panel{margin:0 22px 22px;display:grid;grid-template-columns:1fr 1fr;gap:18px}
 .card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:16px}
 .card h3{margin:0 0 4px;font-size:15px}.card p{margin:0 0 12px;color:var(--muted);font-size:12.5px}
@@ -20,13 +20,30 @@ button{cursor:pointer;border:0;border-radius:10px;padding:9px 13px;font-weight:7
 #log{font:12px/1.5 ui-monospace,Consolas,monospace;max-height:300px;overflow:auto;white-space:pre-wrap}
 #log div{padding:3px 0;border-bottom:1px dashed #eee}.ok{color:#0b7a3b}.bad{color:#b3261e}.info{color:#35006f}
 @media(max-width:1500px){.wrap{grid-template-columns:auto auto}.desk{grid-column:1/-1}.panel{grid-template-columns:1fr}}
+.tabs{display:none}
+@media(max-width:900px){
+ header{padding:10px 14px;gap:8px}header h1{font-size:17px}header small{display:none}
+ #gate{margin-left:auto}#gate span{display:none}
+ .tabs{display:flex;gap:6px;position:sticky;top:0;z-index:5;padding:8px 12px;background:#f5effb;border-bottom:1px solid var(--line)}
+ .tabs button{flex:1;background:#fff;color:var(--purple);border:1px solid var(--line);padding:11px 6px;min-height:44px}
+ .tabs button[aria-selected=true]{background:var(--purple);color:#fff;border-color:var(--purple)}
+ .wrap{display:block;position:relative;padding:0;height:calc(100dvh - 128px);min-height:480px}
+ .pane{position:absolute;inset:0;visibility:hidden}.pane.on{visibility:visible}
+ .pane h2{display:none}
+ .phone,.desk{width:100%;height:100%;border:0;border-radius:0;box-shadow:none}
+ .desk iframe{width:100%!important;height:100%!important;transform:none!important}
+ .panel{margin:14px 12px 24px;grid-template-columns:1fr}
+ .btns button{flex:1 1 100%;text-align:left;min-height:44px}
+ #log{max-height:240px}
+}
 </style><script src="backend.js"></script></head><body>
 <header><h1>beauty<span>·</span>beauty <small>Three-view simulator</small></h1>
 <div id="gate"><span style="font-size:12px;opacity:.85;align-self:center">Runs entirely in your browser · simulated data · no real payments</span><button id="reset" class="alt" type="button">Reset demo data</button></div></header>
+<nav class="tabs" role="tablist" aria-label="Choose a view"><button role="tab" data-v="customer" aria-selected="true">Customer</button><button role="tab" data-v="seller" aria-selected="false">Salon</button><button role="tab" data-v="admin" aria-selected="false">Admin</button></nav>
 <div class="wrap">
- <section class="pane"><h2>Customer app</h2><div class="phone"><iframe id="f-customer" title="Customer app"></iframe></div></section>
- <section class="pane"><h2>Salon app</h2><div class="phone"><iframe id="f-seller" title="Salon app"></iframe></div></section>
- <section class="pane"><h2>Admin console</h2><div class="desk" id="deskwrap"><iframe id="f-admin" title="Admin console"></iframe></div></section>
+ <section class="pane" data-p="customer"><h2>Customer app</h2><div class="phone"><iframe id="f-customer" title="Customer app"></iframe></div></section>
+ <section class="pane" data-p="seller"><h2>Salon app</h2><div class="phone"><iframe id="f-seller" title="Salon app"></iframe></div></section>
+ <section class="pane" data-p="admin"><h2>Admin console</h2><div class="desk" id="deskwrap"><iframe id="f-admin" title="Admin console"></iframe></div></section>
 </div>
 <div class="panel">
  <div class="card"><h3>Scenario runner</h3><p>Each button acts through the real apps and the same booking rules as the server version (running in your browser here). Watch the other two screens update live.</p>
@@ -41,7 +58,11 @@ const $=s=>document.querySelector(s),AS=['customer','seller','admin'];
 const win=r=>$('#f-'+r).contentWindow, sim=r=>win(r).__sim;
 const log=(t,c='info')=>{const d=document.createElement('div');d.className=c;d.textContent=new Date().toLocaleTimeString()+'  '+t;$('#log').prepend(d)};
 async function api(as,method,path,body){const r=await fetch(path+(path.includes('?')?'&':'?')+'as='+as,{method,headers:{'content-type':'application/json'},body:body?JSON.stringify(body):undefined});return{status:r.status,json:await r.json().catch(()=>({}))}}
-function fit(){const w=$('#deskwrap').clientWidth-12,k=Math.min(1,w/1280),f=$('#f-admin');f.style.transform='scale('+k+')';f.style.height=(748/k)+'px'}addEventListener('resize',fit);
+const mq=matchMedia('(max-width:900px)');
+function setView(v){document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===v));document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.dataset.p===v));sessionStorage.bbView=v}
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>setView(b.dataset.v));setView(sessionStorage.bbView||'customer');
+mq.addEventListener('change',()=>fit());
+function fit(){const f=$('#f-admin');if(mq.matches){f.style.transform='';f.style.height='';return}const w=$('#deskwrap').clientWidth-12,k=Math.min(1,w/1280);f.style.transform='scale('+k+')';f.style.height=(748/k)+'px'}addEventListener('resize',fit);
 
 const SRC={customer:'app.html?as=customer',seller:'app.html?as=seller',admin:'admin.html?as=admin'};
 function connect(){AS.forEach(r=>$('#f-'+r).src=SRC[r]);fit();
