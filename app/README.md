@@ -37,3 +37,7 @@ Simulated only. Checkout has a "simulated payment result" switch. Success → co
 
 ## Not done yet (honest list)
 Real payment gateway, SMS/email/WhatsApp, live LLM judge for the concierge and Evaluation Lab (needs an API key), server-side coupon lookup, production hardening/deploy.
+
+## Images
+
+Source photos live in `app/assets/originals/`. `cd app && npm install && npm run images` rebuilds `app/public/img/` (AVIF, WebP and JPEG at 400/800/1200 px, never upscaled, plus `manifest.json`); the outputs are committed so deploys need no build step. The server serves `/img/<name>-<width>?v=<hash>` as AVIF or WebP when the browser accepts it, with a one-year immutable cache. To add a photo, drop it in `originals/`, run the command and commit the result.

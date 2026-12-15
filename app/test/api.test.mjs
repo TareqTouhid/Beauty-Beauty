@@ -165,3 +165,14 @@ test('admin can create a salon account; others cannot; new owner sees only their
   const st = await (await fetch(base + '/api/state', { headers: { cookie: login.headers.get('set-cookie').split(';')[0] } })).json();
   assert.equal(st.state.seller, j.salon); assert.equal(st.state.bookings.filter((b) => b.customer).length, 0);
 });
+
+test('images are negotiated by Accept, cached for a year, and unknown ones 404', async () => {
+  const get = (path, accept) => fetch(base + path, { headers: accept ? { accept } : {} });
+  const avif = await get('/img/salon-800?v=x', 'image/avif,image/webp,*/*');
+  assert.equal(avif.status, 200); assert.equal(avif.headers.get('content-type'), 'image/avif');
+  assert.match(avif.headers.get('cache-control'), /immutable/); assert.equal(avif.headers.get('vary'), 'Accept');
+  assert.equal((await get('/img/salon-800', 'image/webp,*/*')).headers.get('content-type'), 'image/webp');
+  assert.equal((await get('/img/salon-800', 'image/png')).headers.get('content-type'), 'image/jpeg');
+  assert.equal((await get('/img/salon-999')).status, 404);
+  assert.notEqual((await get('/img/..%2Fserver-800')).status, 200);
+});

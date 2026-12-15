@@ -3,6 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22.13" },
-  "scripts": { "start": "node server.js", "test": "node --test test/api.test.mjs" }
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/api.test.mjs",
+    "images": "node scripts/build-images.mjs"
+  },
+  "devDependencies": {
+    "sharp": "^0.34.0"
+  }
 }

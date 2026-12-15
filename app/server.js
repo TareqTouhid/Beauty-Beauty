@@ -17,7 +17,9 @@ if (creds) {
   if (SECURE) console.warn('WARNING: demo accounts exist in production. Delete them or change their passwords.');
 }
 
-const APP_HTML = readFileSync(new URL('./public/app.html', import.meta.url), 'utf8');
+const IMG_DIR = new URL('./public/img/', import.meta.url);
+const IMG_MANIFEST = JSON.parse(readFileSync(new URL('manifest.json', IMG_DIR), 'utf8'));
+const APP_HTML = readFileSync(new URL('./public/app.html', import.meta.url), 'utf8').replace('/*IMG_MANIFEST*/{}', JSON.stringify(IMG_MANIFEST));
 const SIM_HTML = readFileSync(new URL('./public/simulator.html', import.meta.url), 'utf8');
 const LOGIN_HTML = readFileSync(new URL('./public/login.html', import.meta.url), 'utf8');
 
@@ -70,6 +72,15 @@ export const server = createServer(async (req, res) => {
       const f = fileURLToPath(new URL('./public/fonts/' + font[1], import.meta.url));
       if (!existsSync(f)) return send(res, 404, { error: 'Not found' });
       return send(res, 200, readFileSync(f), font[2] === 'woff2' ? 'font/woff2' : 'font/ttf', { 'Cache-Control': 'public, max-age=86400' });
+    }
+    // Images: /img/<key>-<width>?v=<hash>. Serves AVIF or WebP when the browser accepts it, else JPEG. Content-hashed, so cache for a year.
+    const img = url.pathname.match(/^\/img\/([a-z0-9]+)-(\d+)$/);
+    if (req.method === 'GET' && img) {
+      const m = IMG_MANIFEST[img[1]];
+      if (!m || !m.widths.includes(Number(img[2]))) return send(res, 404, { error: 'Not found' });
+      const accept = req.headers.accept || '';
+      const [ext, type] = accept.includes('image/avif') ? ['avif', 'image/avif'] : accept.includes('image/webp') ? ['webp', 'image/webp'] : ['jpg', 'image/jpeg'];
+      return send(res, 200, readFileSync(new URL(`${img[1]}-${img[2]}.${ext}`, IMG_DIR)), type, { 'Cache-Control': 'public, max-age=31536000, immutable', Vary: 'Accept' });
     }
     if (req.method === 'GET' && url.pathname === '/login') return user ? send(res, 302, '', 'text/plain', { Location: '/' }) : send(res, 200, LOGIN_HTML, 'text/html');
     if (req.method === 'GET' && url.pathname === '/healthz') return send(res, 200, { ok: true });
