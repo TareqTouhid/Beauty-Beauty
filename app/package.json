@@ -9,6 +9,7 @@
   "scripts": {
     "start": "node server.js",
     "test": "node --test test/api.test.mjs",
+    "seed": "node ../db/seed.mjs",
     "images": "node scripts/build-images.mjs"
   },
   "devDependencies": {
