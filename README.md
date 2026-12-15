@@ -11,3 +11,7 @@ Live: https://tareqtouhid.github.io/Beauty-Beauty/
 - Fonts: Manrope (Customer/Salon), General Sans (Admin); see licence files in `fonts/`
 
 All names and data are fictional.
+
+## Repository layout
+- Repo root: the static GitHub Pages simulator (browser-only, localStorage).
+- `app/`: the real app with a backend (Node + SQLite today; moving to Postgres). See `app/README.md` and `CONTRIBUTING.md`.

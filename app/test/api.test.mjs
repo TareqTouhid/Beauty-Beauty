@@ -1,0 +1,167 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+process.env.BB_DB = ':memory:'; process.env.BB_NO_LISTEN = '1'; process.env.BB_LOGIN_LIMIT = '1000'; process.env.BB_DEMO_PASSWORD = 'test-password-1';
+const { server } = await import('../server.js');
+await new Promise((r) => server.listen(0, r));
+const base = `http://127.0.0.1:${server.address().port}`;
+
+async function login(email) {
+  const r = await fetch(base + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: 'test-password-1' }) });
+  assert.equal(r.status, 200);
+  const cookie = r.headers.get('set-cookie').split(';')[0];
+  const call = async (method, path, body) => {
+    const res = await fetch(base + path, { method, headers: { cookie, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    return { status: res.status, json: await res.json() };
+  };
+  return { get: () => call('GET', '/api/state').then((r) => r.json.state), put: (s) => call('PUT', '/api/state', s) };
+}
+const hm = (h, m = 0) => h * 60 + m;
+const newBooking = (S, over = {}) => ({
+  id: 'BB-TEST' + Math.floor(Math.random() * 1e4), salon: 's1', owner: 'demo', date: '2027-01-26', start: hm(10), end: hm(10, 45),
+  items: [{ service: 'h1-s1', name: 'Hair styling', staff: 's1a', start: hm(10), end: hm(10, 45), price: 120, resource: 'Hair' }], total: 120, status: 'Confirmed', payment: 'Authorized', ...over,
+});
+
+test('anonymous users cannot read state', async () => {
+  assert.equal((await fetch(base + '/api/state')).status, 401);
+});
+test('wrong password rejected', async () => {
+  const r = await fetch(base + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'customer@beautybeauty.test', password: 'nope' }) });
+  assert.equal(r.status, 401);
+});
+test('customer sees own booking details but only anonymised busy slots for others', async () => {
+  const c = await login('customer@beautybeauty.test'); const S = await c.get();
+  const own = S.bookings.filter((b) => b.owner === 'demo'); const other = S.bookings.filter((b) => b.owner === 'other');
+  assert.ok(own.length >= 1 && other.length >= 1);
+  for (const b of other) { assert.equal(b.customer, ''); assert.equal(b.code, ''); assert.equal(b.total, 0); }
+  assert.ok(own.every((b) => b.code));
+});
+test('booking is created server-side, then a conflicting one is rejected (double booking)', async () => {
+  const c = await login('customer@beautybeauty.test'); const S = await c.get();
+  const b1 = newBooking(S);
+  let r = await c.put({ ...S, bookings: [b1, ...S.bookings] });
+  assert.deepEqual(r.json.errors, []);
+  assert.ok(r.json.state.bookings.find((b) => b.id === b1.id && b.owner === 'demo' && /^\d{4}$/.test(b.code)));
+  const S2 = r.json.state;
+  const b2 = newBooking(S2, { start: hm(10, 15), end: hm(11), items: [{ ...b1.items[0], start: hm(10, 15), end: hm(11) }] });
+  r = await c.put({ ...S2, bookings: [b2, ...S2.bookings] });
+  assert.ok(r.json.errors.some((e) => /no longer available/.test(e)));
+  assert.ok(!r.json.state.bookings.some((b) => b.id === b2.id));
+});
+test('client cannot lower prices or book outside shift', async () => {
+  const c = await login('customer@beautybeauty.test'); const S = await c.get();
+  let b = newBooking(S, { total: 1, items: [{ service: 'h1-s1', name: 'x', staff: 's1a', start: hm(14), end: hm(14, 45), price: 1, resource: 'Hair' }], start: hm(14), end: hm(14, 45), date: '2027-01-27' });
+  let r = await c.put({ ...S, bookings: [b, ...S.bookings] });
+  assert.ok(r.json.errors.length && !r.json.state.bookings.some((x) => x.id === b.id));
+  b = newBooking(S, { start: hm(3), end: hm(3, 45), date: '2027-01-27', items: [{ service: 'h1-s1', name: 'x', staff: 's1a', start: hm(3), end: hm(3, 45), price: 120, resource: 'Hair' }] });
+  r = await c.put({ ...S, bookings: [b, ...S.bookings] });
+  assert.ok(r.json.errors.some((e) => /working hours/.test(e)));
+});
+test('customer cannot change catalogue, settings or approve salons', async () => {
+  const c = await login('customer@beautybeauty.test'); const S = await c.get();
+  S.services[0].price = 1; S.settings.commission = 0; S.salons.find((s) => s.id === 's2').approved = false;
+  await c.put(S);
+  const after = await c.get();
+  assert.notEqual(after.services[0].price, 1); assert.equal(after.settings.commission, 12); assert.ok(after.salons.find((s) => s.id === 's2').approved);
+});
+test('seller can advance own bookings with valid transitions only; sees no other salons', async () => {
+  const s = await login('salon@beautybeauty.test'); const S = await s.get();
+  assert.ok(S.bookings.every((b) => b.salon === 's1'));
+  const b = S.bookings.find((x) => x.status === 'Confirmed');
+  b.status = 'Completed';
+  let r = await s.put(S);
+  assert.ok(r.json.errors.length); assert.equal(r.json.state.bookings.find((x) => x.id === b.id).status, 'Confirmed');
+  assert.equal(b.code, '', 'seller never receives the verification code');
+  b.status = 'Checked in';
+  r = await s.put(S);
+  assert.ok(r.json.errors.some((e) => /verification code/i.test(e)), 'check-in without code is rejected');
+  assert.equal(r.json.state.bookings.find((x) => x.id === b.id).status, 'Confirmed');
+  b.checkCode = '0000';
+  r = await s.put(S);
+  assert.equal(r.json.state.bookings.find((x) => x.id === b.id).status, 'Confirmed', 'wrong code rejected');
+  const c = await login('customer@beautybeauty.test'); const cs = await c.get();
+  const mine = cs.bookings.find((x) => x.id === b.id);
+  assert.ok(mine && mine.code, 'owning customer can see the code');
+  b.checkCode = mine.code;
+  r = await s.put(S);
+  const upd = r.json.state.bookings.find((x) => x.id === b.id);
+  assert.equal(upd.status, 'Checked in'); assert.equal(upd.payment, 'Captured');
+});
+test('seller cannot edit another salon service', async () => {
+  const s = await login('salon@beautybeauty.test'); const S = await s.get();
+  const foreign = S.services.find((x) => x.salon === 's2'); foreign.price = 1;
+  await s.put(S);
+  assert.notEqual((await s.get()).services.find((x) => x.id === foreign.id).price, 1);
+});
+test('admin sees everything; non-admin does not see admin data', async () => {
+  const a = await login('admin@beautybeauty.test'); const S = await a.get();
+  assert.ok(S.salons.some((s) => !s.approved));
+  const c = await login('customer@beautybeauty.test');
+  assert.ok(!(await c.get()).salons.some((s) => !s.approved));
+});
+test('registration creates a customer with an empty history', async () => {
+  const r = await fetch(base + '/api/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'New Person', email: 'new@example.test', password: 'long-enough-pw' }) });
+  assert.equal(r.status, 200);
+  const cookie = r.headers.get('set-cookie').split(';')[0];
+  const st = await (await fetch(base + '/api/state', { headers: { cookie } })).json();
+  assert.equal(st.state.bookings.filter((b) => b.owner === 'demo').length, 0);
+  assert.equal(st.state.profile.name, 'New Person');
+});
+test.after(() => server.close());
+
+test('declined payment keeps the booking (held, blocks the slot); retry success confirms it and notifies the salon', async () => {
+  const c = await login('customer@beautybeauty.test'); const S = await c.get();
+  const b = newBooking(S, { date: '2027-01-27', sim: 'fail' });
+  let r = await c.put({ ...S, bookings: [b, ...S.bookings] });
+  assert.deepEqual(r.json.errors, []);
+  let mine = r.json.state.bookings.find((x) => x.id === b.id);
+  assert.equal(mine.status, 'Payment pending'); assert.equal(mine.payment, 'Payment failed'); assert.ok(mine.heldUntil > Date.now());
+  assert.ok(r.json.state.ledger.some((l) => l.booking === b.id && /failed/.test(l.type) && l.amount === 0));
+  // the held slot blocks another booking
+  const S2 = r.json.state;
+  const clash = newBooking(S2, { date: '2027-01-27' });
+  r = await c.put({ ...S2, bookings: [clash, ...S2.bookings] });
+  assert.ok(r.json.errors.some((e) => /no longer available/.test(e)));
+  // retry fails again, still held
+  const S3 = r.json.state;
+  r = await c.put({ ...S3, bookings: S3.bookings.map((x) => (x.id === b.id ? { ...x, retry: 'fail' } : x)) });
+  mine = r.json.state.bookings.find((x) => x.id === b.id);
+  assert.equal(mine.status, 'Payment pending'); assert.equal(mine.payAttempts, 2);
+  // retry succeeds
+  r = await c.put({ ...r.json.state, bookings: r.json.state.bookings.map((x) => (x.id === b.id ? { ...x, retry: 'success' } : x)) });
+  mine = r.json.state.bookings.find((x) => x.id === b.id);
+  assert.equal(mine.status, 'Confirmed'); assert.equal(mine.payment, 'Authorized');
+  assert.ok(r.json.state.ledger.some((l) => l.booking === b.id && /Authorization/.test(l.type) && l.amount === 120));
+  const s = await login('salon@beautybeauty.test'); const SS = await s.get();
+  assert.ok(SS.bookings.some((x) => x.id === b.id && x.status === 'Confirmed'));
+});
+test('a declined booking can be cancelled and frees the slot', async () => {
+  const c = await login('customer@beautybeauty.test'); const S = await c.get();
+  const b = newBooking(S, { date: '2027-01-28', sim: 'fail' });
+  let r = await c.put({ ...S, bookings: [b, ...S.bookings] });
+  r = await c.put({ ...r.json.state, bookings: r.json.state.bookings.map((x) => (x.id === b.id ? { ...x, status: 'Cancelled' } : x)) });
+  assert.equal(r.json.state.bookings.find((x) => x.id === b.id).status, 'Cancelled');
+  const again = newBooking(r.json.state, { date: '2027-01-28' });
+  r = await c.put({ ...r.json.state, bookings: [again, ...r.json.state.bookings] });
+  assert.deepEqual(r.json.errors, []);
+});
+test('a successful booking gets exactly one server-made ledger row (client ledger spam ignored)', async () => {
+  const c = await login('customer@beautybeauty.test'); const S = await c.get();
+  const b = newBooking(S, { date: '2027-01-29' });
+  const r = await c.put({ ...S, bookings: [b, ...S.bookings] });
+  assert.equal(r.json.state.ledger.filter((l) => l.booking === b.id).length, 1);
+});
+
+test('admin can create a salon account; others cannot; new owner sees only their own empty salon', async () => {
+  const mk = async (email) => { const r = await fetch(base + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: process.env.BB_DEMO_PASSWORD }) }); return r.headers.get('set-cookie').split(';')[0]; };
+  const post = (cookie, body) => fetch(base + '/api/admin/salon-accounts', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const cust = await mk('customer@beautybeauty.test');
+  assert.equal((await post(cust, { email: 'x@y.test', ownerName: 'X', salonName: 'Y' })).status, 403);
+  const admin = await mk('admin@beautybeauty.test');
+  const r = await post(admin, { email: 'new.owner@beautybeauty.test', ownerName: 'New Owner', salonName: 'Fresh Studio', area: 'Al Malqa' });
+  assert.equal(r.status, 200); const j = await r.json(); assert.ok(j.password.length >= 10);
+  assert.equal((await post(admin, { email: 'new.owner@beautybeauty.test', ownerName: 'N', salonName: 'Z' })).status, 400);
+  const login = await fetch(base + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: j.email, password: j.password }) });
+  assert.equal(login.status, 200);
+  const st = await (await fetch(base + '/api/state', { headers: { cookie: login.headers.get('set-cookie').split(';')[0] } })).json();
+  assert.equal(st.state.seller, j.salon); assert.equal(st.state.bookings.filter((b) => b.customer).length, 0);
+});

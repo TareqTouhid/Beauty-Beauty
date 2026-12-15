@@ -1,0 +1,134 @@
+// Beauty Beauty — zero-dependency server (Node 22+). Serves the app and a role-scoped JSON API.
+import { createServer } from 'node:http';
+import { readFileSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { Store, checkPassword } from './lib/store.js';
+
+const PORT = Number(process.env.PORT || 3000);
+const DB_FILE = process.env.BB_DB || fileURLToPath(new URL('./data/beauty.db', import.meta.url));
+const SECURE = process.env.NODE_ENV === 'production';
+const store = new Store(DB_FILE);
+
+const creds = store.seedIfEmpty();
+if (creds) {
+  console.log('\nFirst run: demo accounts created (shown once).');
+  creds.users.forEach((u) => console.log(`  ${u}`));
+  console.log(`  password: ${creds.password}\n`);
+  if (SECURE) console.warn('WARNING: demo accounts exist in production. Delete them or change their passwords.');
+}
+
+const APP_HTML = readFileSync(new URL('./public/app.html', import.meta.url), 'utf8');
+const SIM_HTML = readFileSync(new URL('./public/simulator.html', import.meta.url), 'utf8');
+const LOGIN_HTML = readFileSync(new URL('./public/login.html', import.meta.url), 'utf8');
+
+const HEADERS = {
+  'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'SAMEORIGIN',
+  'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'",
+};
+const send = (res, code, body, type = 'application/json', extra = {}) => {
+  res.writeHead(code, { 'Content-Type': type + (type.startsWith('text') || type === 'application/json' ? '; charset=utf-8' : ''), 'Cache-Control': 'no-store', ...HEADERS, ...extra });
+  res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
+};
+const cookie = (req, n) => (req.headers.cookie || '').split(/;\s*/).map((c) => c.split('=')).find(([k]) => k === n)?.[1];
+const AS = ['customer', 'seller', 'admin', 'customer2'];
+const cname = (url) => { const a = url.searchParams.get('as'); return AS.includes(a) ? 'bb_session_' + a : 'bb_session'; };
+const setCookie = (name, v, maxAge) => `${name}=${v}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${SECURE ? '; Secure' : ''}`;
+
+const clients = new Set(); // live-sync subscribers (server-sent events)
+const broadcast = (tab) => { for (const c of clients) c.res.write('data: ' + JSON.stringify({ tab, at: Date.now() }) + '\n\n'); };
+setInterval(() => { for (const c of clients) c.res.write(': ping\n\n'); }, 25000).unref();
+const hits = new Map(); // naive per-IP limiter for auth endpoints
+const limited = (ip) => {
+  const now = Date.now(), arr = (hits.get(ip) || []).filter((t) => now - t < 60000);
+  arr.push(now); hits.set(ip, arr);
+  return arr.length > Number(process.env.BB_LOGIN_LIMIT || 10);
+};
+
+async function body(req, max = 1_500_000) {
+  let size = 0; const chunks = [];
+  for await (const c of req) { size += c.length; if (size > max) throw Object.assign(new Error('Request too large'), { status: 413 }); chunks.push(c); }
+  try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { throw Object.assign(new Error('Invalid JSON'), { status: 400 }); }
+}
+const bootScript = (user, state) =>
+  `<script>window.__BOOT=${JSON.stringify({ me: { id: user.id, role: user.role, name: user.name }, state }).replace(/</g, '\\u003c')}</script>`;
+
+export const server = createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, 'http://x');
+    const user = store.sessionUser(cookie(req, cname(url)));
+    const ip = req.socket.remoteAddress || '';
+
+    if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/app')) {
+      if (!user) return send(res, 302, '', 'text/plain', { Location: url.searchParams.get('as') ? '/simulator' : '/login' });
+      let html = APP_HTML.replace('</head>', bootScript(user, store.stateFor(user)) + '</head>');
+      if (user.role === 'admin') html = html.replace('<html data-mode="app-light"', '<html data-mode="admin-light"').replace(/class="benchmark-mobile"/g, '');
+      return send(res, 200, html, 'text/html');
+    }
+    if (req.method === 'GET' && url.pathname === '/simulator') return send(res, 200, SIM_HTML, 'text/html');
+    const font = url.pathname.match(/^\/fonts\/([A-Za-z0-9._-]+\.(woff2|ttf))$/);
+    if (req.method === 'GET' && font) {
+      const f = fileURLToPath(new URL('./public/fonts/' + font[1], import.meta.url));
+      if (!existsSync(f)) return send(res, 404, { error: 'Not found' });
+      return send(res, 200, readFileSync(f), font[2] === 'woff2' ? 'font/woff2' : 'font/ttf', { 'Cache-Control': 'public, max-age=86400' });
+    }
+    if (req.method === 'GET' && url.pathname === '/login') return user ? send(res, 302, '', 'text/plain', { Location: '/' }) : send(res, 200, LOGIN_HTML, 'text/html');
+    if (req.method === 'GET' && url.pathname === '/healthz') return send(res, 200, { ok: true });
+
+    // Mutating API calls must be JSON (blocks plain cross-site form posts) and same-origin.
+    if (url.pathname.startsWith('/api/') && req.method !== 'GET') {
+      const origin = req.headers.origin;
+      if (origin && new URL(origin).host !== req.headers.host) return send(res, 403, { error: 'Cross-origin request blocked.' });
+      if (!(req.headers['content-type'] || '').startsWith('application/json')) return send(res, 415, { error: 'JSON required.' });
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/login') {
+      if (limited(ip)) return send(res, 429, { error: 'Too many attempts. Try again in a minute.' });
+      const { email, password } = await body(req, 10_000);
+      const u = store.userByEmail(email || '');
+      // Always run a hash comparison so timing does not reveal whether the account exists.
+      const ok = checkPassword(String(password || ''), u?.pw || 'scrypt$00$00');
+      if (!u || !ok) return send(res, 401, { error: 'Incorrect email or password.' });
+      return send(res, 200, { ok: true, role: u.role }, 'application/json', { 'Set-Cookie': setCookie(cname(url), store.newSession(u.id), 30 * 86400) });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/register') {
+      if (limited(ip)) return send(res, 429, { error: 'Too many attempts. Try again in a minute.' });
+      let u;
+      try { u = store.createCustomer(await body(req, 10_000)); } catch (e) { if (e.status) throw e; return send(res, 400, { error: e.message }); }
+      return send(res, 200, { ok: true, role: u.role }, 'application/json', { 'Set-Cookie': setCookie(cname(url), store.newSession(u.id), 30 * 86400) });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/logout') {
+      const t = cookie(req, cname(url)); if (t) store.endSession(t);
+      return send(res, 200, { ok: true }, 'application/json', { 'Set-Cookie': setCookie(cname(url), '', 0) });
+    }
+
+    if (!user) return send(res, 401, { error: 'Sign in required.' });
+    if (req.method === 'POST' && url.pathname === '/api/admin/salon-accounts') {
+      if (user.role !== 'admin') return send(res, 403, { error: 'Admins only.' });
+      let r;
+      try { r = store.createSalonAccount(await body(req, 10_000)); } catch (e) { if (e.status) throw e; return send(res, 400, { error: e.message }); }
+      broadcast('');
+      return send(res, 200, { ok: true, ...r });
+    }
+    if (req.method === 'GET' && url.pathname === '/api/events') {
+      if (clients.size >= 200) return send(res, 503, { error: 'Too many live connections.' });
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', ...HEADERS });
+      res.write('retry: 2000\n\n');
+      const c = { res, uid: user.id }; clients.add(c);
+      req.on('close', () => clients.delete(c));
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === '/api/state') return send(res, 200, { state: store.stateFor(user) });
+    if (req.method === 'PUT' && url.pathname === '/api/state') {
+      const { errors } = store.applyState(user, await body(req));
+      broadcast(String(req.headers['x-tab'] || '').slice(0, 40));
+      return send(res, 200, { ok: errors.length === 0, errors, state: store.stateFor(user) });
+    }
+    return send(res, 404, { error: 'Not found.' });
+  } catch (e) {
+    if (!e.status) console.error(e);
+    send(res, e.status || 500, { error: e.status ? e.message : 'Something went wrong.' });
+  }
+});
+
+if (process.env.BB_NO_LISTEN !== '1') server.listen(PORT, () => console.log(`Beauty Beauty running at http://localhost:${PORT}`));
+export { store };

@@ -1,0 +1,76 @@
+// Server-side scheduling rules. Pure functions: no I/O, easy to test.
+// Mirrors the prototype's plan() logic but validates a proposed booking
+// instead of searching for one, so the client can never be trusted on
+// availability or price.
+
+export const LIVE_STATUSES_EXCLUDED = ['Cancelled', 'No-show', 'Completed'];
+export const isLive = (b) => !LIVE_STATUSES_EXCLUDED.includes(b.status);
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const num = (x) => typeof x === 'number' && Number.isFinite(x);
+
+/**
+ * @param b       proposed booking (server shape)
+ * @param ctx     { today, services: Map, staff: Map, salons: Map, bookings: [] (all bookings of this salon),
+ *                  coupons: [], existing?: booking being rescheduled }
+ * @returns error string, or null when the booking is valid.
+ */
+export function validateBooking(b, ctx) {
+  const { today, services, staff, salons, bookings, coupons, existing } = ctx;
+  const salon = salons.get(b.salon);
+  if (!salon || !salon.approved) return 'This salon is not accepting bookings.';
+  if (typeof b.date !== 'string' || !DATE_RE.test(b.date)) return 'Invalid date.';
+  if (b.date < today) return 'This date is in the past.';
+  if (!Array.isArray(b.items) || b.items.length < 1 || b.items.length > 8) return 'Choose between 1 and 8 services.';
+
+  let prev = null;
+  let sum = 0;
+  for (let idx = 0; idx < b.items.length; idx++) {
+    const it = b.items[idx];
+    const svc = services.get(it.service);
+    if (!svc || !svc.active || svc.salon !== b.salon) return 'A selected service is unavailable.';
+    const st = staff.get(it.staff);
+    if (!st || !st.active || st.salon !== b.salon) return 'The selected professional is unavailable.';
+    if (!st.skills.includes(svc.category)) return 'The professional does not offer this service.';
+    if (!num(it.start) || !num(it.end)) return 'Invalid appointment time.';
+    if (it.end - it.start !== svc.duration) return 'Service duration mismatch.';
+    if (it.start < st.start || it.end > st.end) return 'Outside the professional\'s working hours.';
+    if (it.start < st.breakEnd && it.end > st.breakStart) return 'The professional is on a break at this time.';
+    if (it.resource !== svc.resource) return 'Resource mismatch.';
+    if (prev && it.start < prev.end) return 'Services overlap.';
+    // Price integrity: new bookings pay list price; reschedules keep the price originally agreed.
+    const expected = existing ? (existing.items[idx]?.price ?? svc.price) : svc.price;
+    if (it.price !== expected) return 'Price mismatch.';
+    sum += it.price;
+    prev = it;
+  }
+  if (b.start !== b.items[0].start || b.end !== b.items[b.items.length - 1].end) return 'Booking times do not match its services.';
+
+  if (existing) {
+    if (b.total !== existing.total) return 'Total cannot change when rescheduling.';
+  } else {
+    const best = Math.max(0, ...coupons.filter((c) => c.active && c.salon === b.salon).map((c) => c.percent));
+    const min = Math.round(sum * (1 - best / 100) * 100) / 100 - 0.01;
+    if (!num(b.total) || b.total < min || b.total > sum + 0.01) return 'Total does not match the selected services.';
+  }
+
+  // Conflicts with other live bookings in the same salon on that date.
+  for (const o of bookings) {
+    if (o.id === b.id || o.salon !== b.salon || o.date !== b.date || !isLive(o)) continue;
+    for (const oi of o.items) {
+      const oEnd = oi.end + (o.delay || 0);
+      for (const it of b.items) {
+        if (it.start < oEnd && it.end > oi.start && (it.staff === oi.staff || it.resource === oi.resource)) {
+          return 'This time is no longer available.';
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/** Allowed salon-side status transitions and the payment state each one produces. */
+export const SELLER_TRANSITIONS = {
+  Confirmed: { 'Checked in': 'Captured', 'No-show': 'Released' },
+  'Checked in': { 'In service': null },
+  'In service': { Completed: null },
+};

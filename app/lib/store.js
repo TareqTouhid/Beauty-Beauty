@@ -1,0 +1,372 @@
+// SQLite persistence, role-scoped state projection and server-side validation.
+import { DatabaseSync } from 'node:sqlite';
+import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
+import { readFileSync, mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { validateBooking, isLive, SELLER_TRANSITIONS } from './booking.js';
+
+const SEED = JSON.parse(readFileSync(new URL('./seed.json', import.meta.url), 'utf8'));
+export const TODAY = process.env.BB_TODAY || '2027-01-24';
+
+const HOLD_MS = 15 * 60 * 1000;
+const rid = (p, n = 6) => p + randomBytes(8).toString('hex').slice(0, n).toUpperCase();
+const clip = (s, n) => String(s ?? '').slice(0, n);
+const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
+
+export function hashPassword(pw) {
+  const salt = randomBytes(16);
+  return `scrypt$${salt.toString('hex')}$${scryptSync(pw, salt, 64).toString('hex')}`;
+}
+export function checkPassword(pw, stored) {
+  const [alg, saltHex, hashHex] = String(stored).split('$');
+  if (alg !== 'scrypt') return false;
+  const h = scryptSync(pw, Buffer.from(saltHex, 'hex'), 64);
+  const want = Buffer.from(hashHex, 'hex');
+  return h.length === want.length && timingSafeEqual(h, want);
+}
+export const sha = (t) => createHash('sha256').update(t).digest('hex');
+
+export class Store {
+  constructor(file) {
+    if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
+    this.db = new DatabaseSync(file);
+    this.db.exec(`
+      PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
+      CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, name TEXT NOT NULL, phone TEXT DEFAULT '',
+        pw TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN('customer','seller','admin')), salon TEXT, created TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, expires INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS records(coll TEXT NOT NULL, id TEXT NOT NULL, salon TEXT, owner TEXT, at INTEGER NOT NULL DEFAULT 0,
+        data TEXT NOT NULL, PRIMARY KEY(coll,id));
+      CREATE INDEX IF NOT EXISTS rec_salon ON records(coll,salon);
+      CREATE INDEX IF NOT EXISTS rec_owner ON records(coll,owner);
+      CREATE TABLE IF NOT EXISTS favorites(user_id TEXT NOT NULL, salon_id TEXT NOT NULL, PRIMARY KEY(user_id,salon_id));
+      CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT NOT NULL);
+    `);
+    this.q = (sql) => this.db.prepare(sql);
+  }
+
+  // ---------- seeding ----------
+  /** Seeds demo data on first run. Returns generated credentials (once) or null. */
+  seedIfEmpty() {
+    if (this.q('SELECT COUNT(*) c FROM users').get().c) return null;
+    const pw = process.env.BB_DEMO_PASSWORD || randomBytes(9).toString('base64url');
+    const mk = (id, email, name, role, salon) =>
+      this.q('INSERT INTO users(id,email,name,role,salon,pw,created) VALUES(?,?,?,?,?,?,?)').run(id, email, name, role, salon, hashPassword(pw), new Date().toISOString());
+    mk('u-customer', 'customer@beautybeauty.test', 'Mariam A.', 'customer', null);
+    mk('u-seller', 'salon@beautybeauty.test', 'The Violet Room', 'seller', 's1');
+    mk('u-admin', 'admin@beautybeauty.test', 'Platform Admin', 'admin', null);
+    const put = (coll, o, salon = null, owner = null, at = 0) => this.put(coll, o.id ?? o.code, o, salon, owner, at);
+    SEED.salons.forEach((o) => put('salons', o));
+    SEED.services.forEach((o) => put('services', o, o.salon));
+    SEED.staff.forEach((o) => put('staff', o, o.salon));
+    SEED.bookings.forEach((o) => {
+      o = { ...o };
+      const owner = o.owner === 'demo' ? 'u-customer' : null;
+      delete o.owner;
+      put('bookings', o, o.salon, owner);
+    });
+    SEED.coupons.forEach((o) => this.put('coupons', o.code, o, o.salon));
+    SEED.issues.forEach((o) => put('issues', { ...o, owner: undefined }, null, o.owner === 'demo' ? 'u-customer' : o.owner));
+    SEED.ledger.forEach((o) => put('ledger', o, null, null));
+    SEED.waitlist.forEach((o) => put('waitlist', o, o.service.split('-')[1] ?? null));
+    SEED.notifs.forEach((n, i) => this.put('notifs', rid('N'), { role: n.role, text: n.text, read: false, user: 'u-customer' }, null, null, Date.now() + i));
+    SEED.favorites.forEach((f) => this.q('INSERT OR IGNORE INTO favorites VALUES(?,?)').run('u-customer', f));
+    this.setKv('settings', SEED.settings);
+    return { password: pw, users: ['customer@beautybeauty.test', 'salon@beautybeauty.test', 'admin@beautybeauty.test'] };
+  }
+
+  // ---------- low level ----------
+  put(coll, id, data, salon = null, owner = null, at = 0) {
+    this.q('INSERT INTO records(coll,id,salon,owner,at,data) VALUES(?,?,?,?,?,?) ON CONFLICT(coll,id) DO UPDATE SET salon=excluded.salon,owner=excluded.owner,data=excluded.data')
+      .run(coll, String(id), salon, owner, at || Date.now(), JSON.stringify(data));
+  }
+  all(coll) {
+    return this.q('SELECT id,salon,owner,at,data FROM records WHERE coll=? ORDER BY at DESC, id').all(coll)
+      .map((r) => ({ ...JSON.parse(r.data), __owner: r.owner, __salon: r.salon, __at: r.at }));
+  }
+  getKv(k, d = null) { const r = this.q('SELECT v FROM kv WHERE k=?').get(k); return r ? JSON.parse(r.v) : d; }
+  setKv(k, v) { this.q('INSERT INTO kv VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').run(k, JSON.stringify(v)); }
+  strip(o) { const { __owner, __salon, __at, ...rest } = o; return rest; }
+
+  // ---------- users / sessions ----------
+  userByEmail(e) { return this.q('SELECT * FROM users WHERE email=?').get(String(e).trim().toLowerCase()); }
+  userById(id) { return this.q('SELECT * FROM users WHERE id=?').get(id); }
+  createCustomer({ name, email, password }) {
+    email = String(email || '').trim().toLowerCase();
+    name = clip(name, 80).trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 120) throw new Error('Enter a valid email address.');
+    if (!name) throw new Error('Enter your name.');
+    if (String(password || '').length < 8) throw new Error('Password must be at least 8 characters.');
+    if (this.userByEmail(email)) throw new Error('An account with this email already exists.');
+    const id = rid('u-', 10);
+    this.q('INSERT INTO users(id,email,name,role,pw,created) VALUES(?,?,?,?,?,?)').run(id, email, name, 'customer', hashPassword(password), new Date().toISOString());
+    return this.userById(id);
+  }
+  /** Admin-only: creates a (pending) salon plus its owner login. Returns the one-time temporary password. */
+  createSalonAccount({ email, ownerName, salonName, area }) {
+    email = String(email || '').trim().toLowerCase();
+    ownerName = clip(ownerName, 80).trim(); salonName = clip(salonName, 80).trim(); area = clip(area, 60).trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 120) throw new Error('Enter a valid email address.');
+    if (!ownerName || !salonName) throw new Error('Enter the owner and salon names.');
+    if (this.userByEmail(email)) throw new Error('An account with this email already exists.');
+    const salonId = 's-' + rid('', 6).toLowerCase();
+    const password = randomBytes(9).toString('base64url');
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.put('salons', salonId, { id: salonId, name: salonName, area: area || 'Riyadh', distance: '—', photo: 'salon', rating: 0, approved: false, description: 'New salon — awaiting verification.' }, null);
+      this.q('INSERT INTO users(id,email,name,role,pw,salon,created) VALUES(?,?,?,?,?,?,?)').run(rid('u-', 10), email, ownerName, 'seller', hashPassword(password), salonId, new Date().toISOString());
+      this.db.exec('COMMIT');
+    } catch (e) { try { this.db.exec('ROLLBACK'); } catch {} throw e; }
+    return { email, password, salon: salonId };
+  }
+  newSession(userId) {
+    const token = randomBytes(32).toString('base64url');
+    this.q('INSERT INTO sessions VALUES(?,?,?)').run(sha(token), userId, Date.now() + 30 * 864e5);
+    return token;
+  }
+  sessionUser(token) {
+    if (!token) return null;
+    const s = this.q('SELECT * FROM sessions WHERE token=?').get(sha(token));
+    if (!s || s.expires < Date.now()) return null;
+    return this.userById(s.user_id);
+  }
+  endSession(token) { this.q('DELETE FROM sessions WHERE token=?').run(sha(token)); }
+
+  /** Releases slots held by unpaid bookings after the hold window. */
+  expireHolds() {
+    for (const b of this.all('bookings')) {
+      if (b.status === 'Payment pending' && b.heldUntil && b.heldUntil < Date.now()) {
+        const { __owner, __salon, __at, ...cur } = b;
+        const n = { ...cur, status: 'Cancelled', payment: 'Hold expired' }; delete n.heldUntil;
+        this.put('bookings', b.id, n, b.salon, __owner);
+        if (__owner) this.put('notifs', rid('N'), { role: 'customer', text: `Your held time for ${b.id} expired because payment was not completed.`, read: false, user: __owner }, null, null, Date.now());
+      }
+    }
+  }
+
+  // ---------- projection: server data -> the shape the UI expects ----------
+  stateFor(user) {
+    this.expireHolds();
+    const role = user.role, me = user.id;
+    const D = (c) => this.all(c);
+    const salons = D('salons').map((s) => this.strip(s)).reverse();
+    const services = D('services').map((s) => this.strip(s)).reverse();
+    const staff = D('staff').map((s) => this.strip(s)).reverse();
+    const bookingsAll = D('bookings');
+    const mine = (b) => role === 'admin' || (role === 'seller' && b.salon === user.salon) || (role === 'customer' && b.__owner === me);
+    const bookings = bookingsAll.filter((b) => role !== 'seller' || b.salon === user.salon).map((b) => {
+      if (mine(b)) return { ...this.strip(b), ...(role === 'seller' ? { code: '' } : {}), owner: b.__owner === me ? 'demo' : b.__owner ? 'other' : 'walkin' };
+      // Other people's bookings: only the facts needed to compute availability.
+      return { id: b.id, salon: b.salon, owner: 'other', customer: '', date: b.date, start: b.start, end: b.end, status: b.status, delay: b.delay || 0, total: 0, payment: '', code: '',
+        items: b.items.map((i) => ({ service: i.service, name: '', staff: i.staff, start: i.start, end: i.end, price: 0, resource: i.resource })) };
+    });
+    const visBookingIds = new Set(bookings.filter((b) => b.owner !== 'other' || role === 'admin').map((b) => b.id));
+    const issues = D('issues').filter((i) => role === 'admin' || i.__owner === me || (role === 'seller' && i.__owner === user.salon))
+      .map((i) => ({ ...this.strip(i), owner: i.__owner === me ? 'demo' : i.__owner }));
+    const reviews = D('reviews').filter((r) => role === 'admin' || !r.hidden).map((r) => this.strip(r));
+    const ledger = D('ledger').filter((l) => role === 'admin' || visBookingIds.has(l.booking)).map((l) => this.strip(l));
+    const waitlist = D('waitlist').filter((w) => role === 'admin' || (role === 'seller' && w.__salon === user.salon)).map((w) => this.strip(w));
+    const notifs = D('notifs').filter((n) => n.role === role && (role === 'admin' || (role === 'seller' ? n.salon === user.salon : n.user === me)))
+      .map((n) => ({ id: n.id, role: n.role, text: n.text, read: !!n.read }));
+    const coupons = role === 'customer' ? D('coupons').filter((c) => c.active).map((c) => this.strip(c)) : D('coupons').filter((c) => role === 'admin' || c.salon === user.salon).map((c) => this.strip(c));
+    const favorites = this.q('SELECT salon_id FROM favorites WHERE user_id=?').all(me).map((r) => r.salon_id);
+    return {
+      salons: role === 'customer' ? salons.filter((s) => s.approved) : salons,
+      services, staff, bookings, coupons, issues, reviews, ledger, waitlist, notifs, favorites,
+      profile: { name: user.name, email: user.email, phone: user.phone || '' },
+      seller: user.salon || '', evalRun: role === 'admin' ? this.getKv('evalRun') : null, evalHistory: role === 'admin' ? this.getKv('evalHistory', []) : [],
+      settings: this.getKv('settings', SEED.settings),
+    };
+  }
+
+  // ---------- applying a client state, with per-role authorization ----------
+  /** Applies the client's proposed state. Always returns { errors } and never throws on bad input. */
+  applyState(user, inc) {
+    const errors = [];
+    const role = user.role;
+    const err = (m) => errors.length < 5 && errors.push(m);
+    if (!inc || typeof inc !== 'object') return { errors: ['Invalid request.'] };
+    this.db.exec('BEGIN IMMEDIATE');
+    this.expireHolds();
+    try {
+      const services = new Map(this.all('services').map((s) => [s.id, s]));
+      const staff = new Map(this.all('staff').map((s) => [s.id, s]));
+      const salons = new Map(this.all('salons').map((s) => [s.id, s]));
+      const coupons = this.all('coupons');
+      const list = (k) => (Array.isArray(inc[k]) ? inc[k].slice(0, 2000) : []);
+      const notifySalon = (salon, text) => this.put('notifs', rid('N'), { role: 'seller', text, read: false, salon }, null, null, Date.now());
+      const notifyUser = (uid, text) => uid && this.put('notifs', rid('N'), { role: 'customer', text, read: false, user: uid }, null, null, Date.now());
+      const ownSalon = user.salon;
+
+      // --- bookings (the critical path) ---
+      const current = new Map(this.all('bookings').map((b) => [b.id, b]));
+      for (const raw of list('bookings')) {
+        if (!raw || typeof raw.id !== 'string') continue;
+        const ex = current.get(raw.id);
+        const allForSalon = () => [...current.values()].filter((b) => b.salon === (ex?.salon ?? raw.salon));
+        if (!ex) {
+          if (!/^BB-[A-Z0-9]{4,10}$/.test(raw.id)) continue;
+          const isCust = role === 'customer' && raw.owner === 'demo';
+          const isWalk = role === 'seller' && raw.salon === ownSalon && raw.owner === 'walkin';
+          if (!isCust && !isWalk) { if (raw.owner !== 'other') err('Not allowed.'); continue; }
+          const nb = {
+            id: raw.id, salon: raw.salon, customer: isCust ? user.name : clip(raw.customer || 'Walk-in', 60), date: raw.date, start: raw.start, end: raw.end,
+            items: Array.isArray(raw.items) ? raw.items.map((i) => ({ service: i.service, name: services.get(i.service)?.name ?? '', staff: i.staff, start: i.start, end: i.end, price: i.price, resource: i.resource })) : [],
+            total: raw.total, status: isCust ? (raw.sim === 'fail' ? 'Payment pending' : 'Confirmed') : (['Confirmed', 'Checked in'].includes(raw.status) ? raw.status : 'Confirmed'),
+            payment: isCust ? (raw.sim === 'fail' ? 'Payment failed' : raw.payment === 'Deposit authorized' ? 'Deposit authorized' : 'Authorized') : clip(raw.payment || 'Pay at salon', 30),
+            code: isCust ? String(1000 + (randomBytes(2).readUInt16BE() % 9000)) : '0000', delay: 0, note: clip(raw.note, 300),
+          };
+          if (isCust && raw.deposit !== undefined) nb.deposit = isNum(raw.deposit) && raw.deposit >= 0 && raw.deposit <= nb.total ? raw.deposit : nb.total;
+          const bad = validateBooking(nb, { today: TODAY, services, staff, salons, bookings: allForSalon(), coupons });
+          if (bad) { err(bad); continue; }
+          const failed = isCust && nb.status === 'Payment pending';
+          if (failed) { nb.heldUntil = Date.now() + HOLD_MS; nb.payAttempts = 1; }
+          this.put('bookings', nb.id, nb, nb.salon, isCust ? user.id : null);
+          current.set(nb.id, { ...nb, __owner: isCust ? user.id : null });
+          if (isCust) { const txid = 'TX-' + rid('', 7); this.put('ledger', txid, { id: txid, booking: nb.id, type: failed ? 'Payment failed (demo)' : 'Authorization (demo)', amount: failed ? 0 : (nb.deposit ?? nb.total), date: TODAY }, nb.salon); }
+          if (failed) { notifyUser(user.id, `Payment for ${nb.id} was declined (simulated). Your time is held for 15 minutes — retry from Appointments.`); continue; }
+          notifySalon(nb.salon, `New booking ${nb.id} — ${nb.date} ${String(Math.floor(nb.start / 60)).padStart(2, '0')}:${String(nb.start % 60).padStart(2, '0')}`);
+          if (isCust) notifyUser(user.id, `You're booked at ${salons.get(nb.salon).name}!`);
+          continue;
+        }
+        const { __owner, __salon, __at, ...cur } = ex;
+        let next = { ...cur }, changed = false;
+        if (role === 'customer' && __owner === user.id && cur.status === 'Payment pending') {
+          const tx = (type, amount) => { const id = 'TX-' + rid('', 7); this.put('ledger', id, { id, booking: cur.id, type, amount, date: TODAY }, cur.salon); };
+          if (raw.status === 'Cancelled') { next.status = 'Cancelled'; next.payment = 'Released'; delete next.heldUntil; changed = true; }
+          else if (raw.retry === 'success') {
+            next.status = 'Confirmed'; next.payment = (cur.deposit ?? cur.total) < cur.total ? 'Deposit authorized' : 'Authorized'; delete next.heldUntil; changed = true;
+            tx('Authorization (demo)', cur.deposit ?? cur.total);
+            notifyUser(user.id, `Payment for ${cur.id} succeeded — you're booked!`); notifySalon(cur.salon, `New booking ${cur.id} — ${cur.date} ${String(Math.floor(cur.start / 60)).padStart(2, '0')}:${String(cur.start % 60).padStart(2, '0')}`);
+          } else if (raw.retry === 'fail') {
+            next.payAttempts = (cur.payAttempts || 1) + 1; changed = true; tx('Payment failed (demo)', 0);
+            notifyUser(user.id, `Payment for ${cur.id} was declined again (simulated). Your time is still held.`);
+          }
+        } else if (role === 'customer' && __owner === user.id) {
+          if (raw.status === 'Cancelled' && cur.status === 'Confirmed') {
+            next.status = 'Cancelled'; next.payment = 'Released'; changed = true;
+            notifySalon(cur.salon, `Booking ${cur.id} cancelled; slot released.`);
+          } else if (cur.status === 'Confirmed' && raw.status === 'Confirmed' && (raw.date !== cur.date || raw.start !== cur.start)) {
+            const cand = { ...cur, date: raw.date, start: raw.start, end: raw.end, delay: 0,
+              items: Array.isArray(raw.items) ? raw.items.map((i) => ({ service: i.service, name: services.get(i.service)?.name ?? '', staff: i.staff, start: i.start, end: i.end, price: i.price, resource: i.resource })) : [], total: raw.total };
+            const bad = validateBooking(cand, { today: TODAY, services, staff, salons, bookings: allForSalon(), coupons, existing: cur });
+            if (bad) err(bad); else { next = cand; changed = true; notifyUser(user.id, `${cur.id} rescheduled to ${cand.date}.`); notifySalon(cur.salon, `Booking ${cur.id} rescheduled to ${cand.date}.`); }
+          }
+        } else if (role === 'seller' && cur.salon === ownSalon) {
+          if (raw.status && raw.status !== cur.status) {
+            const pay = SELLER_TRANSITIONS[cur.status]?.[raw.status];
+            if (pay === undefined) err('That status change is not allowed.');
+            else if (cur.status === 'Confirmed' && raw.status === 'Checked in' && String(raw.checkCode ?? '') !== String(cur.code)) err('Incorrect verification code.');
+            else { next.status = raw.status; if (pay) next.payment = pay; changed = true; notifyUser(__owner, `${cur.id}: ${raw.status}`); }
+          }
+          if (isNum(raw.delay) && raw.delay !== cur.delay && raw.delay >= 0 && raw.delay <= 120 && isLive(next)) {
+            next.delay = Math.round(raw.delay); changed = true;
+            notifyUser(__owner, `${cur.id}: ${next.delay ? `expected delay of ${next.delay} min` : 'back on schedule'}.`);
+          }
+        }
+        if (changed) this.put('bookings', cur.id, next, cur.salon, __owner);
+      }
+      const ownsBooking = (id) => { const b = current.get(id); return !!b && (role === 'admin' || (role === 'customer' && b.__owner === user.id) || (role === 'seller' && b.salon === ownSalon)); };
+
+      // --- ledger rows (only for bookings in the caller's scope) ---
+      const knownLedger = new Set(this.all('ledger').map((l) => l.id));
+      for (const l of list('ledger')) {
+        if (!l || !/^TX-[A-Z0-9]{3,12}$/.test(l.id) || knownLedger.has(l.id) || !ownsBooking(l.booking) || !isNum(l.amount) || l.amount < 0 || l.amount > 1e6) continue;
+        this.put('ledger', l.id, { id: l.id, booking: l.booking, type: clip(l.type, 40), amount: l.amount, date: TODAY }, current.get(l.booking).salon);
+      }
+
+      // --- catalogue: salons / services / staff / coupons ---
+      const myCatalog = (o) => role === 'admin' || (role === 'seller' && o.salon === ownSalon);
+      for (const s of list('services')) {
+        if (!s || typeof s.id !== 'string' || !myCatalog(s) || !salons.has(s.salon)) continue;
+        const ok = isNum(s.price) && s.price >= 0 && s.price <= 100000 && isNum(s.duration) && s.duration >= 5 && s.duration <= 480 && typeof s.name === 'string' && s.name.trim();
+        const old = services.get(s.id);
+        if (old && old.salon !== s.salon) continue;
+        if (!ok) { err('Invalid service details.'); continue; }
+        const n = { id: s.id, salon: s.salon, name: clip(s.name, 80), category: clip(s.category, 30), duration: Math.round(s.duration), price: s.price, photo: clip(s.photo || old?.photo || 'beauty', 20), active: !!s.active, resource: clip(s.resource || s.category, 30) };
+        if (!old || JSON.stringify(this.strip(old)) !== JSON.stringify(n)) this.put('services', n.id, n, n.salon);
+      }
+      const minOK = (x) => isNum(x) && x >= 0 && x <= 1440;
+      for (const s of list('staff')) {
+        if (!s || typeof s.id !== 'string' || !myCatalog(s) || !salons.has(s.salon)) continue;
+        const old = staff.get(s.id);
+        if (old && old.salon !== s.salon) continue;
+        if (!(minOK(s.start) && minOK(s.end) && s.start < s.end && minOK(s.breakStart) && minOK(s.breakEnd) && Array.isArray(s.skills) && typeof s.name === 'string' && s.name.trim())) { err('Invalid staff details.'); continue; }
+        const n = { id: s.id, salon: s.salon, name: clip(s.name, 80), photo: clip(s.photo || old?.photo || 'portrait1', 20), skills: s.skills.slice(0, 12).map((x) => clip(x, 30)), start: s.start, end: s.end, breakStart: s.breakStart, breakEnd: s.breakEnd, active: !!s.active };
+        if (!old || JSON.stringify(this.strip(old)) !== JSON.stringify(n)) this.put('staff', n.id, n, n.salon);
+      }
+      for (const c of list('coupons')) {
+        if (!c || !myCatalog(c) || !salons.has(c.salon) || !/^[A-Za-z0-9]{3,16}$/.test(String(c.code)) || !isNum(c.percent) || c.percent < 0 || c.percent > 100) continue;
+        this.put('coupons', String(c.code).toUpperCase(), { code: String(c.code).toUpperCase(), percent: c.percent, active: !!c.active, salon: c.salon }, c.salon);
+      }
+      for (const s of list('salons')) {
+        const old = salons.get(s?.id);
+        if (!old) continue;
+        if (role === 'admin') this.put('salons', old.id, { ...this.strip(old), approved: !!s.approved, name: clip(s.name, 80) || old.name }, null);
+        else if (role === 'seller' && old.id === ownSalon) this.put('salons', old.id, { ...this.strip(old), name: clip(s.name, 80).trim() || old.name, description: clip(s.description, 500) }, null);
+      }
+
+      // --- reviews / issues / waitlist / notifications / favourites / profile / settings ---
+      const reviews = this.all('reviews');
+      for (const r of list('reviews')) {
+        const ex = reviews.find((x) => x.booking === r?.booking);
+        if (ex) { if (role === 'admin' && !!r.hidden !== !!ex.hidden) this.put('reviews', ex.booking, { ...this.strip(ex), hidden: !!r.hidden }, ex.salon); continue; }
+        const b = current.get(r?.booking);
+        if (role !== 'customer' || !b || b.__owner !== user.id || b.status !== 'Completed' || !isNum(r.rating) || r.rating < 1 || r.rating > 5) continue;
+        this.put('reviews', b.id, { booking: b.id, salon: b.salon, rating: Math.round(r.rating), text: clip(r.text, 1000) }, b.salon, user.id);
+      }
+      const rs = this.all('reviews').filter((r) => !r.hidden);
+      for (const [id, sal] of salons) {
+        const mine = rs.filter((r) => r.salon === id);
+        if (mine.length) { const avg = Math.round(mine.reduce((a, r) => a + r.rating, 0) / mine.length * 10) / 10; if (avg !== sal.rating) this.put('salons', id, { ...this.strip(sal), rating: avg }); }
+      }
+      const issues = new Map(this.all('issues').map((i) => [i.id, i]));
+      for (const i of list('issues')) {
+        const ex = issues.get(i?.id);
+        if (ex) { if (role === 'admin' && ['Open', 'Resolved'].includes(i.status)) this.put('issues', ex.id, { ...this.strip(ex), status: i.status }, null, ex.__owner); continue; }
+        if (role === 'admin' || !/^T-[A-Z0-9]{3,12}$/.test(String(i?.id))) continue;
+        const owner = role === 'customer' ? user.id : ownSalon;
+        this.put('issues', i.id, { id: i.id, subject: clip(i.subject, 120), detail: clip(i.detail, 1000), status: 'Open' }, null, owner);
+      }
+      for (const w of list('waitlist')) {
+        const ex = this.all('waitlist').find((x) => x.id === w?.id);
+        if (ex && (role === 'admin' || (role === 'seller' && ex.__salon === ownSalon)) && ['Waiting', 'Booked', 'Cancelled'].includes(w.status)) this.put('waitlist', ex.id, { ...this.strip(ex), status: w.status }, ex.__salon);
+      }
+      const myNotifs = new Map(this.all('notifs').map((n) => [n.id, n]));
+      for (const n of list('notifs')) {
+        const ex = myNotifs.get(n?.id);
+        if (ex && n.read === true && !ex.read && ex.role === role && (role === 'admin' || (role === 'seller' ? ex.salon === ownSalon : ex.user === user.id))) this.put('notifs', ex.id, { ...this.strip(ex), read: true }, null, null, ex.__at);
+      }
+      if (role === 'customer' && Array.isArray(inc.favorites)) {
+        this.q('DELETE FROM favorites WHERE user_id=?').run(user.id);
+        for (const f of inc.favorites.slice(0, 200)) if (salons.has(f)) this.q('INSERT OR IGNORE INTO favorites VALUES(?,?)').run(user.id, f);
+      }
+      if (role !== 'admin' && inc.profile && typeof inc.profile === 'object' && role === 'customer') {
+        const email = String(inc.profile.email || '').trim().toLowerCase();
+        const taken = email && email !== user.email && this.userByEmail(email);
+        if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) && !taken && clip(inc.profile.name, 80).trim()) {
+          this.q('UPDATE users SET name=?,email=?,phone=? WHERE id=?').run(clip(inc.profile.name, 80).trim(), email, clip(inc.profile.phone, 30), user.id);
+        } else if (taken) err('That email is already in use.');
+      }
+      if (role === 'admin') {
+        const s = inc.settings;
+        if (s && isNum(s.commission) && isNum(s.cancelHours) && isNum(s.deposit) && s.commission >= 0 && s.commission <= 100 && s.cancelHours >= 0 && s.cancelHours <= 720 && s.deposit >= 0 && s.deposit <= 10000) this.setKv('settings', { commission: s.commission, cancelHours: s.cancelHours, deposit: s.deposit });
+        if (inc.evalRun && typeof inc.evalRun === 'object' && Array.isArray(inc.evalRun.results) && JSON.stringify(inc.evalRun).length < 600000) {
+          const prev = this.getKv('evalRun');
+          if (!prev || prev.at !== inc.evalRun.at) {
+            const g = Array.isArray(inc.evalRun.gates) ? inc.evalRun.gates : [];
+            const hist = this.getKv('evalHistory', []);
+            hist.unshift({ at: String(inc.evalRun.at).slice(0, 40), variant: clip(inc.evalRun.variant, 20), passed: inc.evalRun.passed, total: inc.evalRun.results.length, release: g.length > 0 && g.every((x) => x.pass), failedGates: g.filter((x) => !x.pass).map((x) => clip(x.name, 40)) });
+            this.setKv('evalHistory', hist.slice(0, 50));
+          }
+          this.setKv('evalRun', inc.evalRun);
+        }
+      }
+      this.db.exec('COMMIT');
+    } catch (e) {
+      try { this.db.exec('ROLLBACK'); } catch {}
+      throw e;
+    }
+    return { errors };
+  }
+}
