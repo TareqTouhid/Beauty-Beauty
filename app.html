@@ -678,17 +678,16 @@ window.__sim={
 };
 </script>
 <style>html[dir=rtl] body,html[dir=rtl] button,html[dir=rtl] input,html[dir=rtl] select,html[dir=rtl] textarea{font-family:Manrope,'Segoe UI',Tahoma,'Noto Sans Arabic','Noto Naskh Arabic',Arial,sans-serif}html[dir=rtl] .iconbtn svg,html[dir=rtl] .btn svg{transform:scaleX(-1)}html[dir=rtl] .logo,html[dir=rtl] .calendar,html[dir=rtl] .tl,html[dir=rtl] [dir=ltr]{direction:ltr}html[dir=rtl] input[type=email],html[dir=rtl] input[type=tel]{direction:ltr;text-align:right}
-/* Unified page atmosphere: every customer/salon screen uses the Home gradient palette
-   (#15101b -> #35006f -> #7136ac -> #d2b5ed -> #eeebef) with long, eased fades instead of a hard edge. */
+/* Unified page atmosphere: Home palette (#15101b -> #35006f -> #7136ac -> #d2b5ed -> #eeebef), evenly spaced stops so there is no visible edge; fully light before body copy. */
 html body.benchmark-mobile #app:has(.shell:not(.bench-home):not(.bench-calendar)){
- background:linear-gradient(180deg,#15101b 0px,#35006f 120px,#5a2296 calc(var(--intro-end,152px) - 40px),#7136ac calc(var(--intro-end,152px) - 4px),#8c58c0 calc(var(--intro-end,152px) + 26px),#ab84d3 calc(var(--intro-end,152px) + 60px),#d2b5ed calc(var(--intro-end,152px) + 110px),#e4d6ef calc(var(--intro-end,152px) + 165px),#eeebef calc(var(--intro-end,152px) + 230px)) no-repeat #eeebef;
- background-size:100% calc(var(--intro-end,152px) + 230px)}
+ background:linear-gradient(180deg,#15101b 0px,#24093f calc(var(--intro-end,152px)*.3),#35006f calc(var(--intro-end,152px)*.65),#52208c calc(var(--intro-end,152px)*.95),#7136ac calc(var(--intro-end,152px)*1.2),#9c72c8 calc(var(--intro-end,152px)*1.45),#c3a4e3 calc(var(--intro-end,152px)*1.7),#ddcbef calc(var(--intro-end,152px)*1.95),#eeebef calc(var(--intro-end,152px)*2.25)) no-repeat #eeebef;
+ background-size:100% calc(var(--intro-end,152px)*2.25)}
 html body.benchmark-mobile #app:has(.shell:not(.bench-home):not(.bench-calendar):not(:has(>.hero-mini))){
- background:linear-gradient(180deg,#15101b 0px,#35006f 68px,#5a2296 100px,#7136ac 124px,#ab84d3 165px,#d2b5ed 205px,#e4d6ef 250px,#eeebef 300px) no-repeat #eeebef;
- background-size:100% 300px}
+ background:linear-gradient(180deg,#15101b 0px,#24093f 25px,#35006f 60px,#52208c 90px,#7136ac 115px,#9c72c8 145px,#c3a4e3 175px,#ddcbef 205px,#eeebef 240px) no-repeat #eeebef;
+ background-size:100% 240px}
 html body.benchmark-mobile #app:has(.checkout-shell){
- background:linear-gradient(180deg,#15101b 0px,#35006f 72px,#5a2296 150px,#7136ac 190px,#ab84d3 235px,#d2b5ed 275px,#e4d6ef 320px,#eeebef 380px) no-repeat #eeebef;
- background-size:100% 380px}
+ background:linear-gradient(180deg,#15101b 0px,#24093f 35px,#35006f 85px,#52208c 125px,#7136ac 160px,#9c72c8 195px,#c3a4e3 230px,#ddcbef 265px,#eeebef 310px) no-repeat #eeebef;
+ background-size:100% 310px}
 html body.benchmark-mobile .shell:not(.bench-home):not(.bench-calendar):before{display:none}
 html body.benchmark-mobile .shell > .hero-mini{background:transparent;box-shadow:none}
 
