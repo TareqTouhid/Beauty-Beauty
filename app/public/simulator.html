@@ -1,0 +1,77 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Three-view simulator — Beauty Beauty</title>
+<style>
+:root{--purple:#35006f;--magenta:#f000d8;--ink:#140129;--line:#e3dcee;--muted:#6a6076}
+*{box-sizing:border-box}body{margin:0;font-family:Manrope,system-ui,Arial,sans-serif;color:var(--ink);background:radial-gradient(ellipse at 30% 0,#e6d6f8,#f5effb 60%);min-height:100dvh}
+header{display:flex;align-items:center;gap:16px;padding:14px 22px;background:linear-gradient(90deg,#1d0a33,#35006f);color:#fff;flex-wrap:wrap}
+header h1{margin:0;font-size:20px;letter-spacing:-.05em}header h1 span{color:#f79de6}header small{opacity:.8}
+#gate{display:flex;gap:8px;margin-left:auto}input,button{font:inherit}input{padding:9px 12px;border-radius:10px;border:0;min-width:210px}
+button{cursor:pointer;border:0;border-radius:10px;padding:9px 13px;font-weight:700;background:var(--magenta);color:#1a0030}button.alt{background:#fff;color:var(--purple);border:1px solid var(--line)}button:disabled{opacity:.45;cursor:not-allowed}
+.wrap{display:grid;grid-template-columns:auto auto minmax(380px,1fr);gap:18px;padding:18px 22px;align-items:start}
+.pane h2{margin:0 0 8px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--purple)}
+.phone{width:392px;height:760px;border-radius:30px;overflow:hidden;border:6px solid #1d0a33;background:#fff;box-shadow:0 18px 40px #35006f33}
+.phone iframe{width:100%;height:100%;border:0}
+.desk{height:760px;border-radius:14px;overflow:hidden;border:6px solid #1d0a33;background:#fff;box-shadow:0 18px 40px #35006f33;position:relative}
+.desk iframe{width:1280px;height:960px;border:0;transform-origin:0 0}
+.panel{margin:0 22px 22px;display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:16px}
+.card h3{margin:0 0 4px;font-size:15px}.card p{margin:0 0 12px;color:var(--muted);font-size:12.5px}
+.btns{display:flex;flex-wrap:wrap;gap:8px}.grp{margin-bottom:14px}.grp b{display:block;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin-bottom:6px}
+#log{font:12px/1.5 ui-monospace,Consolas,monospace;max-height:300px;overflow:auto;white-space:pre-wrap}
+#log div{padding:3px 0;border-bottom:1px dashed #eee}.ok{color:#0b7a3b}.bad{color:#b3261e}.info{color:#35006f}
+@media(max-width:1500px){.wrap{grid-template-columns:auto auto}.desk{grid-column:1/-1}.panel{grid-template-columns:1fr}}
+</style></head><body>
+<header><h1>beauty<span>·</span>beauty <small>Three-view simulator</small></h1>
+<form id="gate"><input id="pw" type="password" placeholder="Demo password (printed on first run)" autocomplete="off" required><button>Connect all three apps</button></form></header>
+<div class="wrap">
+ <section class="pane"><h2>Customer app</h2><div class="phone"><iframe id="f-customer" title="Customer app"></iframe></div></section>
+ <section class="pane"><h2>Salon app</h2><div class="phone"><iframe id="f-seller" title="Salon app"></iframe></div></section>
+ <section class="pane"><h2>Admin console</h2><div class="desk" id="deskwrap"><iframe id="f-admin" title="Admin console"></iframe></div></section>
+</div>
+<div class="panel">
+ <div class="card"><h3>Scenario runner</h3><p>Each button acts through the real apps and the real server rules. Watch the other two screens update live.</p>
+  <div class="grp"><b>Happy path</b><div class="btns"><button data-s="book-ok" disabled>1 · Customer books (payment succeeds)</button><button data-s="in" disabled>2 · Salon checks in</button><button data-s="start" disabled>3 · Start service</button><button data-s="done" disabled>4 · Complete</button></div></div>
+  <div class="grp"><b>Payment failure (booking is kept)</b><div class="btns"><button data-s="book-fail" disabled>Customer books (payment declined)</button><button data-s="retry-fail" disabled>Retry — declined again</button><button data-s="retry-ok" disabled>Retry — succeeds</button><button data-s="retry-cancel" disabled>Cancel held booking</button></div></div>
+  <div class="grp"><b>Failure &amp; exception scenarios</b><div class="btns"><button data-s="race" disabled>Two customers check out the same slot</button><button data-s="delay" disabled>Salon is running 15 min late</button><button data-s="cancel" disabled>Customer cancels</button><button data-s="noshow" disabled>Salon marks no-show</button></div></div>
+ </div>
+ <div class="card"><h3>What just happened</h3><p>Plain-language trace for the case study. The database persists between runs; delete <code>data/beauty.db</code> to reset.</p><div id="log"></div></div>
+</div>
+<script>
+const $=s=>document.querySelector(s),AS=['customer','seller','admin'];
+const EMAIL={customer:'customer@beautybeauty.test',seller:'salon@beautybeauty.test',admin:'admin@beautybeauty.test',customer2:'sim2@beautybeauty.test'};
+const win=r=>$('#f-'+r).contentWindow, sim=r=>win(r).__sim;
+const log=(t,c='info')=>{const d=document.createElement('div');d.className=c;d.textContent=new Date().toLocaleTimeString()+'  '+t;$('#log').prepend(d)};
+async function api(as,method,path,body){const r=await fetch(path+(path.includes('?')?'&':'?')+'as='+as,{method,headers:{'content-type':'application/json'},body:body?JSON.stringify(body):undefined});return{status:r.status,json:await r.json().catch(()=>({}))}}
+function fit(){const w=$('#deskwrap').clientWidth-12,k=Math.min(1,w/1280),f=$('#f-admin');f.style.transform='scale('+k+')';f.style.height=(748/k)+'px'}addEventListener('resize',fit);
+$('#gate').onsubmit=async e=>{e.preventDefault();const password=$('#pw').value;$('#pw').value='';
+ for(const as of [...AS,'customer2']){let r=await api(as,'POST','/api/login',{email:EMAIL[as],password});
+  if(r.status===401&&as==='customer2')r=await api(as,'POST','/api/register',{name:'Second Customer',email:EMAIL[as],password});
+  if(r.status!==200){log('Could not sign in '+as+': '+(r.json.error||r.status),'bad');return}}
+ AS.forEach(r=>$('#f-'+r).src='/?as='+r);fit();log('All three apps connected. Customer 2 is a hidden second shopper used for the checkout race.','ok');
+ setTimeout(()=>document.querySelectorAll('[data-s]').forEach(b=>b.disabled=false),1500)};
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const done=(m,ok=true)=>log(m,ok?'ok':'bad');
+const S={
+ 'book-ok':async()=>{const id=sim('customer').book('success',0);done(String(id).startsWith('BB-')?'Customer paid (simulated) → booking '+id+' confirmed. Check the salon calendar and the admin ledger.':id,String(id).startsWith('BB-'))},
+ 'book-fail':async()=>{const id=sim('customer').book('fail',1);done(String(id).startsWith('BB-')?'Payment declined (simulated). Booking '+id+' is KEPT as "Payment pending" and the time is held for 15 min; the salon has not been notified; the admin ledger shows a failed attempt (0 SAR).':id,String(id).startsWith('BB-'))},
+ 'retry-fail':async()=>{const id=sim('customer').retry('fail');done(String(id).startsWith('BB-')?'Retry declined again for '+id+'. Still held, attempt count goes up.':id,String(id).startsWith('BB-'))},
+ 'retry-ok':async()=>{const id=sim('customer').retry('success');done(String(id).startsWith('BB-')?'Retry succeeded for '+id+' → confirmed; the salon now receives the booking and the ledger records the authorization.':id,String(id).startsWith('BB-'))},
+ 'retry-cancel':async()=>{const id=sim('customer').retry('cancel');done(String(id).startsWith('BB-')?'Held booking '+id+' cancelled; the slot is free again.':id,String(id).startsWith('BB-'))},
+ 'in':async()=>{const codes={};for(const as of ['customer','customer2']){((await api(as,'GET','/api/state')).json.state||{bookings:[]}).bookings.forEach(b=>{if(b.code)codes[b.id]=b.code})};const cand=sim('seller').state().bookings.find(b=>b.status==='Confirmed'&&b.customer);const id=sim('seller').sellerStep('check',cand&&codes[cand.id]);done(String(id).startsWith('BB-')?'Salon checked in '+id+' → payment captured, ledger row added, customer sees "Checked in".':id,String(id).startsWith('BB-'))},
+ 'start':async()=>{const id=sim('seller').sellerStep('start');done(String(id).startsWith('BB-')?id+' is now in service.':id,String(id).startsWith('BB-'))},
+ 'done':async()=>{const id=sim('seller').sellerStep('complete');done(String(id).startsWith('BB-')?id+' completed; the customer can now leave a review.':id,String(id).startsWith('BB-'))},
+ 'delay':async()=>{const id=sim('seller').sellerDelay(15);done(String(id).startsWith('BB-')?'Salon flagged a 15-minute delay on '+id+'; the customer is notified and the delay pushes back later slots.':id,String(id).startsWith('BB-'))},
+ 'cancel':async()=>{const id=sim('customer').cancelLatest();done(String(id).startsWith('BB-')?'Customer cancelled '+id+'; the slot is released on the salon calendar and the ledger shows a release.':id,String(id).startsWith('BB-'))},
+ 'noshow':async()=>{const id=sim('seller').sellerStep('noshow');done(String(id).startsWith('BB-')?'Salon marked '+id+' as a no-show; payment released per policy.':id,String(id).startsWith('BB-'))},
+ 'race':async()=>{
+  const a=sim('customer').draft(2,2);if(!a){done('No free slot to race for.',false);return}
+  const s2=(await api('customer2','GET','/api/state')).json.state;const s1=sim('customer').state();
+  const b1={...a,id:'BB-RACE'+Math.random().toString(36).slice(2,5).toUpperCase()},b2={...a,id:'BB-RACE'+Math.random().toString(36).slice(2,5).toUpperCase()};
+  log('Both customers press "Confirm" for '+a.date+' at the same slot at the same moment…','info');
+  const [r1,r2]=await Promise.all([api('customer','PUT','/api/state',{...s1,bookings:[b1,...s1.bookings]}),api('customer2','PUT','/api/state',{...s2,bookings:[b2,...s2.bookings]})]);
+  const won=x=>x.json.state&&x.json.state.bookings.some(b=>b.id===(x===r1?b1.id:b2.id)&&b.owner==='demo');
+  log('Customer 1: '+(won(r1)?'BOOKED':'rejected — '+(r1.json.errors||[])[0]),won(r1)?'ok':'bad');
+  log('Customer 2: '+(won(r2)?'BOOKED':'rejected — '+(r2.json.errors||[])[0]),won(r2)?'ok':'bad');
+  done(won(r1)!==won(r2)?'Exactly one checkout won. No double booking.':'UNEXPECTED: '+(won(r1)&&won(r2)?'both':'neither')+' succeeded.',won(r1)!==won(r2))}
+};
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await S[b.dataset.s]()}catch(e){log('Error: '+e.message,'bad')}b.disabled=false});
+</script></body></html>

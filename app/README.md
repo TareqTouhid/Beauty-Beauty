@@ -1,0 +1,39 @@
+# Beauty Beauty — connected app (Customer + Salon + Admin)
+
+One real web app with a backend. Three roles share one database and one booking engine:
+a customer booking shows up on the salon calendar and in the admin ledger.
+
+## Run (Windows)
+1. Install Node.js 22.13 or newer.
+2. Double-click `start.cmd` (or run `node server.js` in this folder).
+3. First run prints three demo accounts and a random password **once**. Copy it.
+   Set your own with `set BB_DEMO_PASSWORD=...` before the first start.
+4. Open http://localhost:3000 — customers, salons and admin all sign in on the same page and land in their own app.
+
+No `npm install` needed (zero dependencies: `node:http`, `node:sqlite`, `node:crypto`).
+Tests: `npm test`.
+
+**Three-view simulator:** open http://localhost:3000/simulator, enter the demo password once, and you get the Customer, Salon and Admin apps side by side, all live-synced. The scenario buttons cover the happy path, declined payment (booking is kept and held 15 min, then retry/cancel), two customers racing for one slot, salon delay, cancel and no-show.
+
+## Environment
+`PORT` (3000) · `BB_DB` (default `data/beauty.db`) · `BB_DEMO_PASSWORD` · `NODE_ENV=production` (Secure cookies).
+
+## How it works
+- `server.js` — HTTP server, login/register/logout, `GET/PUT /api/state`.
+- `lib/store.js` — SQLite storage, sessions, and the per-role rules: the server decides what each role may change, generates booking codes and notifications, and returns only the data that role may see (customers see other bookings only as anonymous busy slots).
+- `lib/booking.js` — booking validation: staff skills, shifts, breaks, resources, 10-min transitions, price check, double-booking check (one transaction, so two simultaneous checkouts cannot both win).
+- `public/app.html` — the V7 prototype UI, wired to the API. Fonts: Manrope (customer/salon), General Sans (admin), served from `public/fonts`.
+
+## Payments
+Simulated only. Checkout has a "simulated payment result" switch. Success → confirmed + ledger authorization. Declined → booking kept as *Payment pending*, slot held 15 min, ledger shows a 0 SAR failed attempt; the customer can retry or cancel; the salon is told only once payment succeeds.
+
+## Accounts, check-in and language
+- **Salon accounts**: admin → "Create salon account". It makes a pending salon plus an owner login and shows a one-time password once; approve the salon to publish it.
+- **Check-in code**: each customer booking has a 4-digit code only the customer sees. The server rejects check-in unless the salon types the right code (the salon app never receives codes).
+- **Arabic / RTL**: language switch in each app (saved in the browser). Names of salons, staff and customers stay as entered.
+
+## AI Evaluation Lab
+300 cases in 9 categories, deterministic graders, release gates (grounded accuracy ≥95%, verified availability 100%, intent ≥95%, tool-call ≥98%, task completion ≥90%, 0 unauthorized financial actions, 0 cross-account leakage, 0 critical safety failures), regression list vs previous run, run history saved on the server. Compare the "grounded" and "weak" variants to see a blocked release.
+
+## Not done yet (honest list)
+Real payment gateway, SMS/email/WhatsApp, live LLM judge for the concierge and Evaluation Lab (needs an API key), server-side coupon lookup, production hardening/deploy.
