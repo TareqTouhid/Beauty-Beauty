@@ -43,3 +43,18 @@ jobs:
         run: node db/migrate.mjs
       - name: Re-run is a no-op
         run: node db/migrate.mjs
+      - name: Seed demo data
+        run: node db/seed.mjs
+      - name: Seeding a non-empty database is refused
+        run: "! node db/seed.mjs"
+      - name: Re-seed with --reset
+        run: node db/seed.mjs --reset
+      - name: Seed counts and invariants
+        run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -qtA -c "
+          DO \$\$ BEGIN
+            ASSERT (SELECT count(*) FROM salons) = 12, 'salons';
+            ASSERT (SELECT count(*) FROM bookings) = 400, 'bookings';
+            ASSERT (SELECT count(*) FROM reviews) = 250, 'reviews';
+            ASSERT (SELECT count(DISTINCT status) FROM bookings) = 6, 'every status present';
+          END \$\$;"
