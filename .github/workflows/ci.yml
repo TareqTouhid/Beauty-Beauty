@@ -18,6 +18,8 @@ jobs:
         with:
           node-version: 22.13
       - run: npm test
+      - name: Design token ratchet
+        run: node scripts/check-tokens.mjs
   migrations:
     name: Database migrations (Postgres 16)
     runs-on: ubuntu-latest
