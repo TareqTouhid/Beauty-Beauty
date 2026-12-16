@@ -135,3 +135,9 @@ b, strong { font-weight: var(--bb-w-semibold); font-variant-numeric: var(--bb-ta
 /* Insight and KPI cards: content never sits closer than 16px to the border */
 .insight { padding: var(--bb-s-4); gap: var(--bb-s-2); }
 .kpi { padding: var(--bb-s-4); }
+
+/* Admin: calmer card titles, readable header labels */
+.admin .card h2 { font-size: 20px; line-height: 28px; font-weight: var(--bb-w-semibold); letter-spacing: -.02em; }
+.topbar .preview-label { color: var(--bb-neutral-0); }
+.topbar .preview-label span { color: var(--bb-purple-200); }
+.side .logo em { color: var(--text-secondary); }
