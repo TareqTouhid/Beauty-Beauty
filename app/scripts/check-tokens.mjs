@@ -23,7 +23,7 @@ const ALLOWED_RADII = new Set(['0', '4px', '8px', '12px', '16px', '20px', '999px
 
 const counts = { offScaleFontWeights: 0, rawHexColours: 0, offScaleRadii: 0, importants: 0 };
 for (const { css, isTokens } of sources) {
-  const stripped = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const stripped = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@font-face\s*\{[^}]*\}/g, '');
   for (const m of stripped.matchAll(/font-weight\s*:\s*([^;}!]+)/g)) {
     const v = m[1].trim();
     if (!ALLOWED_WEIGHTS.has(v) && !v.startsWith('var(') && v !== 'inherit') counts.offScaleFontWeights++;

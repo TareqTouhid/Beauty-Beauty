@@ -1,0 +1,106 @@
+/* Shared components, built once on tokens (Design System V2).
+   Replaces the V4/V5/V7 override stacks for these components in app.html.
+   Role-specific layout around a component stays in the screen's own rules until that role is migrated. */
+
+b, strong { font-weight: var(--bb-w-semibold); font-variant-numeric: var(--bb-tabular); }
+
+/* Buttons */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: var(--bb-btn-h); padding: 10px 18px;
+  border-radius: var(--bb-btn-radius);
+  background: var(--action-primary); color: var(--action-on-primary);
+  font: var(--bb-t-button); font-weight: var(--bb-btn-weight);
+  transition: background var(--bb-t-control) var(--bb-ease-out), transform var(--bb-t-micro) var(--bb-ease-out);
+}
+.btn:hover { background: var(--action-primary-hover); }
+.btn:active { background: var(--action-primary-pressed); transform: scale(.98); }
+.btn.alt { background: var(--bg-surface); color: var(--text-link); border: 1px solid var(--border-control); }
+.btn.accent { background: var(--action-accent); color: var(--action-on-accent); }
+.btn.danger { background: var(--bb-error-700); color: var(--bb-neutral-0); }
+.btn.small { min-height: 36px; padding: 6px 12px; font-size: 13px; line-height: 18px; border-radius: var(--bb-r-image); }
+.btn.wide { width: 100%; }
+.admin .btn { min-height: 40px; padding: 8px 16px; border-radius: var(--bb-r-image); }
+.admin .btn.small { min-height: 36px; padding: 6px 12px; }
+
+/* Chips: shorter, fully round, magenta when selected */
+.chip {
+  display: inline-flex; align-items: center;
+  min-height: var(--bb-chip-h); padding: 4px var(--bb-chip-px);
+  border: 1px solid var(--border-subtle); border-radius: var(--bb-chip-radius);
+  background: var(--bg-surface); color: var(--text-primary);
+  font: var(--bb-t-label); white-space: nowrap;
+}
+.chip.active { background: var(--action-accent); border-color: var(--action-accent); color: var(--action-on-accent); }
+
+/* Badges */
+.pill {
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+  padding: 4px 8px; border-radius: var(--bb-r-full);
+  background: var(--bg-selected); color: var(--text-link);
+  font-size: 12px; line-height: 16px; font-weight: var(--bb-w-medium);
+}
+.pill.good { background: var(--status-success-bg); color: var(--status-success-text); }
+.pill.warn { background: var(--status-warning-bg); color: var(--status-warning-text); }
+.pill.bad { background: var(--status-error-bg); color: var(--status-error-text); }
+.pill.dark { background: var(--bb-purple-700); color: var(--bb-neutral-0); }
+
+/* Cards: borders and whitespace first, a light raised shadow only */
+.card {
+  min-width: 0; padding: var(--bb-card-pad);
+  background: var(--bg-surface); border: var(--bb-card-border);
+  border-radius: var(--bb-card-radius); box-shadow: var(--bb-e-raised);
+}
+.admin .card { padding: 20px; box-shadow: var(--bb-e-flat); }
+
+/* Floating bottom navigation: a bar, not a pill, with room around the labels */
+.nav {
+  position: fixed; z-index: 50; left: 50%; transform: translateX(-50%);
+  bottom: calc(12px + env(safe-area-inset-bottom));
+  width: min(calc(100% - 32px), 388px); min-height: 72px;
+  display: flex; align-items: center; justify-content: space-between; gap: 4px;
+  padding: var(--bb-nav-pad);
+  background: color-mix(in srgb, var(--nav-surface) 92%, transparent);
+  border: 1px solid var(--bb-glass-line); border-radius: var(--bb-nav-radius);
+  box-shadow: var(--bb-e-floating);
+  backdrop-filter: blur(var(--bb-glass-blur)) saturate(140%);
+}
+.nav button {
+  flex: 1; min-width: 0; min-height: 56px; padding: 8px 4px 6px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--bb-nav-label-gap);
+  border-radius: var(--bb-nav-item-radius); color: var(--text-secondary);
+  font-size: 11px; line-height: 14px; font-weight: var(--bb-w-medium);
+}
+.nav button.active { background: var(--bg-selected); color: var(--text-link); }
+.nav svg { width: 22px; height: 22px; stroke-width: var(--bb-icon-stroke); }
+.nav button.active svg, .nav button.active svg path + path { fill: none; stroke: currentColor; }
+
+/* Form fields */
+.field { display: flex; flex-direction: column; gap: 6px; font: var(--bb-t-label); }
+.field input, .field select, .field textarea, .filterinput {
+  width: 100%; min-width: 0; min-height: var(--bb-input-h); padding: 11px 12px;
+  background: var(--bg-surface); color: var(--text-primary);
+  border: 1px solid var(--border-control); border-radius: var(--bb-input-radius);
+  font-weight: var(--bb-w-regular);
+}
+.field textarea { min-height: 80px; resize: vertical; }
+.admin .field input, .admin .field select, .admin .filterinput { min-height: 40px; border-radius: var(--bb-r-image); }
+
+/* Modals and toasts */
+.modal-back {
+  position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 18px;
+  background: oklch(20% .06 300 / .4); backdrop-filter: blur(4px);
+}
+.modal {
+  width: min(388px, calc(100% - 32px)); max-height: 90vh; overflow: auto; padding: var(--bb-s-4);
+  background: var(--bg-surface); border-radius: var(--bb-r-card-lg); box-shadow: var(--bb-e-floating);
+  animation: appear var(--bb-t-control) var(--bb-ease-out);
+}
+[data-mode^="admin"] .modal { width: min(530px, 100%); padding: var(--bb-s-6); }
+.toast {
+  position: fixed; z-index: 200; left: 50%; transform: translateX(-50%);
+  bottom: calc(96px + env(safe-area-inset-bottom)); max-width: calc(100% - 32px);
+  padding: 12px 20px; border-radius: var(--bb-r-input);
+  background: var(--bb-ink); color: var(--bb-neutral-0);
+  box-shadow: var(--bb-e-floating); text-align: center; font-size: 14px; line-height: 20px;
+}
