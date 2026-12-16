@@ -1,0 +1,163 @@
+/* Beauty Beauty Design System V2: tokens.
+   Single source of truth. Three tiers: primitives, semantic, component.
+   Components must use semantic/component tokens, never primitives or raw values.
+   Prefix `--bb-` keeps these separate from the legacy tokens in app.html until the migration is complete.
+   Brand anchors (immutable): purple-700 = #35006F, magenta-500 = #F000D8, ink = #140129. */
+
+:root {
+  /* ---------- 1. Primitives ---------- */
+  /* Purple: step 700 is the brand primary #35006F (oklch 28.9% .159 294.7). */
+  --bb-purple-50: oklch(97.5% 0.013 294.7);
+  --bb-purple-100: oklch(94.5% 0.028 294.7);
+  --bb-purple-200: oklch(89.5% 0.056 294.7);
+  --bb-purple-300: oklch(82.0% 0.095 294.7);
+  --bb-purple-400: oklch(73.0% 0.135 294.7);
+  --bb-purple-500: oklch(62.0% 0.159 294.7);
+  --bb-purple-600: oklch(46.0% 0.159 294.7);
+  --bb-purple-700: oklch(28.9% 0.159 294.7);
+  --bb-purple-800: oklch(22.0% 0.121 294.7);
+  --bb-purple-900: oklch(16.0% 0.087 294.7);
+  --bb-purple-950: oklch(11.0% 0.062 294.7);
+  /* Magenta: step 500 is the brand accent #F000D8 (oklch 65.7% .293 334.1). */
+  --bb-magenta-50: oklch(97.5% 0.017 334.1);
+  --bb-magenta-100: oklch(95.0% 0.037 334.1);
+  --bb-magenta-200: oklch(90.0% 0.077 334.1);
+  --bb-magenta-300: oklch(83.0% 0.142 334.1);
+  --bb-magenta-400: oklch(75.0% 0.227 334.1);
+  --bb-magenta-500: oklch(65.7% 0.293 334.1);
+  --bb-magenta-600: oklch(58.0% 0.257 334.1);
+  --bb-magenta-700: oklch(50.0% 0.223 334.1);
+  --bb-magenta-800: oklch(41.0% 0.183 334.1);
+  --bb-magenta-900: oklch(31.0% 0.138 334.1);
+  --bb-magenta-950: oklch(22.0% 0.098 334.1);
+  /* Neutrals are tinted toward the brand pink, hue 330, very low chroma. */
+  --bb-neutral-0: oklch(100.0% 0 330);
+  --bb-neutral-50: oklch(98.4% 0.004 330);
+  --bb-neutral-100: oklch(96.6% 0.006 330);
+  --bb-neutral-200: oklch(92.5% 0.008 330);
+  --bb-neutral-300: oklch(86.5% 0.01 330);
+  --bb-neutral-400: oklch(74.0% 0.012 330);
+  --bb-neutral-500: oklch(60.0% 0.012 330);
+  --bb-neutral-600: oklch(50.5% 0.012 330);
+  --bb-neutral-700: oklch(40.0% 0.014 330);
+  --bb-neutral-800: oklch(28.0% 0.016 330);
+  --bb-neutral-900: oklch(18.0% 0.02 330);
+  --bb-neutral-950: oklch(13.5% 0.03 330);
+  --bb-ink: #140129;
+  /* Status */
+  --bb-success-700: #087451; --bb-success-50: #e4f4ec;
+  --bb-warning-700: #965d04; --bb-warning-50: #fdf1dc;
+  --bb-error-700: #b4233a;   --bb-error-50: #fbe6ea;
+  --bb-info-700: #2458a5;    --bb-info-50: #e5eef9;
+
+  /* Typography. Only 400, 500 and 600 are allowed. */
+  --bb-font-app: Manrope, system-ui, Arial, sans-serif;
+  --bb-font-admin: 'General Sans', system-ui, Arial, sans-serif;
+  --bb-w-regular: 400; --bb-w-medium: 500; --bb-w-semibold: 600;
+  --bb-tabular: tabular-nums;
+
+  /* Spacing: 4px grid. */
+  --bb-s-1: 4px; --bb-s-2: 8px; --bb-s-3: 12px; --bb-s-4: 16px; --bb-s-5: 20px;
+  --bb-s-6: 24px; --bb-s-8: 32px; --bb-s-12: 48px;
+  --bb-margin: 16px;      /* mobile screen margin */
+  --bb-card-gap: 12px;
+
+  /* Radius: one scale. */
+  --bb-r-tag: 4px;
+  --bb-r-image: 8px;
+  --bb-r-input: 12px;
+  --bb-r-card: 12px;
+  --bb-r-card-lg: 16px;
+  --bb-r-nav: 20px;
+  --bb-r-full: 999px;     /* avatars, chips, badges only */
+
+  /* Elevation: flat, raised, floating (+ glass). */
+  --bb-e-flat: none;
+  --bb-e-raised: 0 2px 10px oklch(28.9% .159 294.7 / .08);
+  --bb-e-floating: 0 12px 32px oklch(28.9% .159 294.7 / .16);
+  --bb-glass-fill: oklch(100% 0 0 / .62);
+  --bb-glass-line: oklch(100% 0 0 / .7);
+  --bb-glass-blur: 18px;
+
+  /* Icons */
+  --bb-icon-stroke: 1.75;
+
+  /* Motion */
+  --bb-t-micro: 120ms; --bb-t-control: 220ms; --bb-t-screen: 320ms;
+  --bb-ease-out: cubic-bezier(.22, 1, .36, 1);
+
+  /* ---------- 2. Semantic ---------- */
+  --bb-surface-page: var(--bb-neutral-50);
+  --bb-surface-card: var(--bb-neutral-0);
+  --bb-surface-subtle: var(--bb-neutral-100);
+  --bb-surface-brand: var(--bb-purple-700);
+  --bb-text-primary: var(--bb-ink);
+  --bb-text-secondary: var(--bb-neutral-600);     /* 4.5:1 or better on white */
+  --bb-text-on-brand: var(--bb-neutral-0);
+  --bb-text-on-accent: var(--bb-ink);             /* dark text on magenta: 5.3:1. White would be 3.7:1 */
+  --bb-border-subtle: var(--bb-neutral-200);
+  --bb-border-strong: var(--bb-neutral-300);
+  --bb-action-primary: var(--bb-purple-700);
+  --bb-action-primary-hover: var(--bb-purple-600);
+  --bb-action-accent: var(--bb-magenta-500);      /* fill and highlight only */
+  --bb-accent-text: var(--bb-magenta-600);        /* magenta used as text, link or focus ring: 4.9:1 on white */
+  --bb-focus-ring: var(--bb-magenta-600);
+  --bb-selected-bg: var(--bb-magenta-100);
+  --bb-selected-text: var(--bb-purple-800);
+  --bb-status-success: var(--bb-success-700);
+  --bb-status-warning: var(--bb-warning-700);
+  --bb-status-error: var(--bb-error-700);
+  --bb-status-info: var(--bb-info-700);
+
+  /* Calendar: service category (what) is separate from appointment status (state). */
+  --bb-cal-cat-hair: var(--bb-purple-200);
+  --bb-cal-cat-nails: var(--bb-magenta-200);
+  --bb-cal-cat-skin: var(--bb-info-50);
+  --bb-cal-cat-other: var(--bb-neutral-200);
+  --bb-cal-status-pending: var(--bb-warning-700);
+  --bb-cal-status-confirmed: var(--bb-purple-700);
+  --bb-cal-status-inservice: var(--bb-magenta-600);
+  --bb-cal-status-done: var(--bb-success-700);
+  --bb-cal-status-cancelled: var(--bb-neutral-500);
+
+  /* One atmospheric gradient set. Magenta is a late, low-weight stop. */
+  --bb-grad-header: linear-gradient(160deg, var(--bb-ink) 0%, var(--bb-purple-700) 62%, var(--bb-purple-500) 100%);
+  --bb-grad-hero: radial-gradient(ellipse at 85% 100%, oklch(65.7% .293 334.1 / .55) 0%, transparent 55%), linear-gradient(135deg, var(--bb-ink), var(--bb-purple-700) 70%);
+  --bb-grad-panel: linear-gradient(180deg, var(--bb-purple-100) 0%, var(--bb-neutral-50) 55%, var(--bb-neutral-0) 100%);
+
+  /* ---------- 3. Component ---------- */
+  --bb-btn-h: 44px; --bb-btn-h-sm: 34px; --bb-btn-radius: var(--bb-r-input);
+  --bb-btn-weight: var(--bb-w-medium);
+  --bb-chip-h: 32px; --bb-chip-px: 12px; --bb-chip-radius: var(--bb-r-full);
+  --bb-nav-radius: var(--bb-r-nav); --bb-nav-pad: 8px; --bb-nav-item-radius: 14px; --bb-nav-label-gap: 4px;
+  --bb-card-pad: var(--bb-s-4); --bb-card-radius: var(--bb-r-card); --bb-card-border: 1px solid var(--bb-border-subtle);
+  --bb-input-h: 44px; --bb-input-radius: var(--bb-r-input);
+}
+
+/* Type scale. Apps use Manrope, admin uses General Sans (see --bb-font-admin).
+   Size / line-height / weight. Not applied to the app until PR 2. */
+:root {
+  --bb-t-display: 400 32px/38px var(--bb-font-app);
+  --bb-t-page: 500 28px/34px var(--bb-font-app);
+  --bb-t-section: 500 22px/28px var(--bb-font-app);
+  --bb-t-card-title: 500 16px/22px var(--bb-font-app);
+  --bb-t-body-lg: 400 16px/24px var(--bb-font-app);
+  --bb-t-body: 400 14px/20px var(--bb-font-app);
+  --bb-t-button: 500 14px/20px var(--bb-font-app);
+  --bb-t-label: 500 13px/18px var(--bb-font-app);
+  --bb-t-caption: 400 12px/16px var(--bb-font-app);
+  --bb-t-kpi: 500 28px/36px var(--bb-font-app);
+  /* On gradients and photos use 500 instead of 400 for display and captions (readability). */
+}
+[data-mode^="admin"] {
+  --bb-t-display: 500 36px/44px var(--bb-font-admin);
+  --bb-t-page: 500 28px/36px var(--bb-font-admin);
+  --bb-t-section: 500 22px/28px var(--bb-font-admin);
+  --bb-t-card-title: 500 16px/24px var(--bb-font-admin);
+  --bb-t-body-lg: 400 16px/24px var(--bb-font-admin);
+  --bb-t-body: 400 14px/20px var(--bb-font-admin);
+  --bb-t-button: 500 14px/20px var(--bb-font-admin);
+  --bb-t-label: 500 13px/18px var(--bb-font-admin);
+  --bb-t-caption: 400 12px/18px var(--bb-font-admin);
+  --bb-t-kpi: 500 32px/40px var(--bb-font-admin);
+}
