@@ -10,7 +10,9 @@
     "start": "node server.js",
     "test": "node --test test/api.test.mjs",
     "seed": "node ../db/seed.mjs",
-    "images": "node scripts/build-images.mjs"
+    "images": "node scripts/build-images.mjs",
+    "lint:tokens": "node scripts/check-tokens.mjs",
+    "shots": "node scripts/screenshots.mjs"
   },
   "devDependencies": {
     "sharp": "^0.34.0"

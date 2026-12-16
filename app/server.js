@@ -19,7 +19,8 @@ if (creds) {
 
 const IMG_DIR = new URL('./public/img/', import.meta.url);
 const IMG_MANIFEST = JSON.parse(readFileSync(new URL('manifest.json', IMG_DIR), 'utf8'));
-const APP_HTML = readFileSync(new URL('./public/app.html', import.meta.url), 'utf8').replace('/*IMG_MANIFEST*/{}', JSON.stringify(IMG_MANIFEST));
+const CSS_LINKS = ['tokens'].map((n) => `<link rel="stylesheet" href="/css/${n}.css">`).join('');
+const APP_HTML = readFileSync(new URL('./public/app.html', import.meta.url), 'utf8').replace('/*IMG_MANIFEST*/{}', JSON.stringify(IMG_MANIFEST)).replace('</head>', CSS_LINKS + '</head>');
 const SIM_HTML = readFileSync(new URL('./public/simulator.html', import.meta.url), 'utf8');
 const LOGIN_HTML = readFileSync(new URL('./public/login.html', import.meta.url), 'utf8');
 
@@ -67,6 +68,13 @@ export const server = createServer(async (req, res) => {
       return send(res, 200, html, 'text/html');
     }
     if (req.method === 'GET' && url.pathname === '/simulator') return send(res, 200, SIM_HTML, 'text/html');
+    // Design system stylesheets: /css/<name>.css
+    const css = url.pathname.match(/^\/css\/([a-z0-9-]+\.css)$/);
+    if (req.method === 'GET' && css) {
+      const f = fileURLToPath(new URL('./public/css/' + css[1], import.meta.url));
+      if (!existsSync(f)) return send(res, 404, { error: 'Not found' });
+      return send(res, 200, readFileSync(f), 'text/css', { 'Cache-Control': 'no-cache' });
+    }
     const font = url.pathname.match(/^\/fonts\/([A-Za-z0-9._-]+\.(woff2|ttf))$/);
     if (req.method === 'GET' && font) {
       const f = fileURLToPath(new URL('./public/fonts/' + font[1], import.meta.url));
