@@ -47,3 +47,5 @@ Source photos live in `app/assets/originals/`. `cd app && npm install && npm run
 - `public/css/tokens.css` is the single source of design tokens (primitives, semantic, component). New CSS must use these (`--bb-*`), never raw hex, off-scale radii or font weights outside 400/500/600.
 - `npm run lint:tokens` counts off-system values and fails if any count goes up versus `scripts/token-baseline.json` (it runs in CI). When a PR lowers the counts, run `node scripts/check-tokens.mjs --update` and commit the new baseline.
 - `npm run shots -- capture <dir>` screenshots every screen of the three apps on a fixed demo database (needs Playwright). `npm run shots -- compare <before> <after> <sheetDir>` prints the changed-pixel percentage per screen and writes before / after / diff sheets. To baseline against main: `git worktree add /tmp/wt-main origin/main`, then `SHOT_APP_DIR=/tmp/wt-main/app SHOT_RESET=1 npm run shots -- capture /tmp/before`.
+
+See `docs/design-system.md` for the rules and `docs/design-tokens.json` for a generated token export.
