@@ -19,7 +19,7 @@ if (creds) {
 
 const IMG_DIR = new URL('./public/img/', import.meta.url);
 const IMG_MANIFEST = JSON.parse(readFileSync(new URL('manifest.json', IMG_DIR), 'utf8'));
-const CSS_LINKS = ['tokens'].map((n) => `<link rel="stylesheet" href="/css/${n}.css">`).join('');
+const CSS_LINKS = ['tokens', 'components'].map((n) => `<link rel="stylesheet" href="/css/${n}.css">`).join('');
 const APP_HTML = readFileSync(new URL('./public/app.html', import.meta.url), 'utf8').replace('/*IMG_MANIFEST*/{}', JSON.stringify(IMG_MANIFEST)).replace('</head>', CSS_LINKS + '</head>');
 const SIM_HTML = readFileSync(new URL('./public/simulator.html', import.meta.url), 'utf8');
 const LOGIN_HTML = readFileSync(new URL('./public/login.html', import.meta.url), 'utf8');
