@@ -63,7 +63,7 @@ function handle(url, init) {
     if (method === 'POST' && path.startsWith('/api/business/')) {
       try { out = reply(200, { ok: true, ...store.businessAction(user, path.slice('/api/business/'.length), body()) }); commit(store); broadcast(''); } catch (e) { out = reply(400, { error: e.message }); }
     }
-    if (method === 'POST' && path === '/api/access') { const r = body(); out = store.recordAccess(user, r.kind, r.id) ? reply(200, { ok: true }) : reply(403, { error: 'Not allowed.' }); }
+    if (method === 'POST' && path === '/api/access') { const r = body(), record = store.openRecord(user, r.kind, r.id); out = record ? reply(200, { ok: true, record }) : reply(403, { error: 'Not allowed.' }); }
     if (method === 'POST' && (path === '/api/admin/salon-accounts' || path === '/api/admin/accounts')) {
       if (user.role !== 'admin') return reply(403, { error: 'Admins only.' });
       if (path === '/api/admin/salon-accounts' && !['owner', 'moderator'].includes(store.adminRole(user.id))) return reply(403, { error: 'Your admin role cannot create salon accounts.' });

@@ -341,8 +341,16 @@ test('a salon keeps private customer notes and can block online booking', async 
   const b = newBooking(C, { date: '2027-03-02' });
   assert.ok((await c.put({ ...C, bookings: [b, ...C.bookings] })).json.errors.some((e) => /not taking online bookings/.test(e)));
   S = await s.get();
-  assert.equal(S.clients.find((x) => x.key === mine.key).note, 'Prefers quiet');
-  await s.put({ ...S, clients: S.clients.map((x) => ({ ...x, blocked: false })) });
+  const open = async () => (await (await fetch(base + '/api/access', { method: 'POST', headers: { cookie: s.cookie, 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'client', id: mine.key }) })).json()).record;
+  assert.ok(!('note' in S.clients.find((x) => x.key === mine.key)), 'a note is only sent when the record is opened');
+  assert.equal((await open()).note, 'Prefers quiet');
+  // Saving from the list, without opening, keeps the note.
+  S = (await s.put({ ...S, clients: S.clients.map((x) => ({ ...x, blocked: false })) })).json.state;
+  assert.equal((await open()).note, 'Prefers quiet');
+  await s.put({ ...S, clients: S.clients.map((x) => (x.key === mine.key ? { ...x, note: 'Likes tea' } : x)) });
+  const record = await open();
+  assert.deepEqual(record.noteHistory.slice(0, 2).map((h) => h.note), ['Prefers quiet', 'Prefers quiet']);
+  assert.ok(!JSON.stringify((await s.get()).audit).includes('Likes tea'), 'note text stays out of the audit log');
 });
 
 test('AI feedback, authored cases, release approval and rollback are stored and checked', async () => {
@@ -533,6 +541,18 @@ test('open times respect closed days, opening hours and who may move a booking',
   store.put('salons', 's1', { ...data, closedDays: [new Date('2027-02-03T12:00:00Z').getUTCDay()] }, __salon, __owner);
   assert.deepEqual(await ask(q), [], 'closed days have no times');
   store.put('salons', 's1', data, __salon, __owner);
+});
+
+test('personal fields are left out of staff state, and the marketplace time zone is a checked setting', async () => {
+  const a = await login('admin@beautybeauty.test'); let A = await a.get();
+  assert.ok(A.accounts.every((x) => /^.\*\*\*@/.test(x.email)));
+  const opened = await fetch(base + '/api/access', { method: 'POST', headers: { cookie: a.cookie, 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'account', id: A.accounts[0].id }) });
+  assert.ok(!(await opened.json()).record.email.includes('***'));
+  assert.ok(A.issues.every((i) => !('detail' in i)));
+  A = (await a.put({ ...A, settings: { ...A.settings, timeZone: 'Asia/Dubai' } })).json.state;
+  assert.equal(A.settings.timeZone, 'Asia/Dubai');
+  A = (await a.put({ ...A, settings: { ...A.settings, timeZone: 'Mars/Olympus' } })).json.state;
+  assert.equal(A.settings.timeZone, 'Asia/Dubai');
 });
 
 test.after(() => server.close());
