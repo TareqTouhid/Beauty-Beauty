@@ -1,0 +1,99 @@
+// ---------- persistence (localStorage, shared by every frame of the demo) ----------
+const KEY = 'bb-demo-v2';
+const ROLE_USER = { customer: 'u-customer', seller: 'u-seller', admin: 'u-admin', customer2: 'u-customer2' };
+let memory = null;
+function open() {
+  let raw = null, db = null;
+  try { raw = localStorage.getItem(KEY); } catch { raw = memory; }
+  try { db = raw && JSON.parse(raw); } catch { db = null; }
+  TABLES = db || emptyTables();
+  const store = new Store(':memory:');
+  if (!db) {
+    store.seedIfEmpty();
+    store.q('INSERT INTO users(id,email,name,role,pw,created) VALUES(?,?,?,?,?,?)').run('u-customer2', 'second.shopper@example.test', 'Second Customer', 'customer', '', new Date().toISOString());
+    commit(store);
+  }
+  return store;
+}
+function commit(store) {
+  if (!store.db.dirty) return;
+  const text = JSON.stringify(store.db.t);
+  try { localStorage.setItem(KEY, text); } catch { memory = text; }
+  store.db.dirty = false;
+}
+
+// ---------- live sync between frames (stands in for server-sent events) ----------
+const listeners = new Set();
+let channel = null;
+try { channel = new BroadcastChannel('bb-live'); channel.onmessage = (e) => listeners.forEach((f) => f(e.data)); } catch { channel = null; }
+if (!channel) window.addEventListener('storage', (e) => { if (e.key === KEY) listeners.forEach((f) => f({ tab: '', at: Date.now() })); });
+function broadcast(tab) { const m = { tab, at: Date.now() }; listeners.forEach((f) => f(m)); channel?.postMessage(m); }
+window.EventSource = class {
+  constructor() { this.onmessage = null; this.f = (m) => this.onmessage?.({ data: JSON.stringify(m) }); listeners.add(this.f); }
+  close() { listeners.delete(this.f); }
+};
+
+// ---------- /api/* (the same routes as server.js, minus sign-in) ----------
+const realFetch = window.fetch?.bind(window);
+const reply = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+function handle(url, init) {
+  const method = String(init.method || 'GET').toUpperCase();
+  const path = url.pathname.replace(/^.*\/api\//, '/api/');
+  const as = url.searchParams.get('as') || new URLSearchParams(location.search).get('as') || 'customer';
+  const tab = String(init.headers?.['x-tab'] || '').slice(0, 40);
+  if (path === '/api/logout' && method === 'POST') return reply(200, { ok: true });
+  try {
+    const store = open();
+    const user = store.userById(ROLE_USER[as] || ROLE_USER.customer);
+    if (store.isDisabled(user.id)) return reply(403, { error: 'This demo account is disabled. Reset the demo data to restore it.' });
+    const body = () => JSON.parse(init.body || '{}');
+    let out = reply(404, { error: 'Not found.' });
+    if (path === '/api/state' && method === 'GET') out = reply(200, { state: store.stateFor(user) });
+    if (path === '/api/state' && method === 'PUT') {
+      const { errors } = store.applyState(user, body());
+      out = reply(200, { ok: errors.length === 0, errors, state: store.stateFor(user) });
+      commit(store); broadcast(tab);
+    }
+    if (method === 'POST' && (path === '/api/admin/salon-accounts' || path === '/api/admin/accounts')) {
+      if (user.role !== 'admin') return reply(403, { error: 'Admins only.' });
+      if (path === '/api/admin/salon-accounts' && !['owner', 'moderator'].includes(store.adminRole(user.id))) return reply(403, { error: 'Your admin role cannot create salon accounts.' });
+      try {
+        const made = path === '/api/admin/accounts' ? store.createAdminAccount(user, body()) : store.createSalonAccount(body(), user);
+        out = reply(200, { ok: true, ...made });
+        commit(store); broadcast('');
+      } catch (e) { out = reply(400, { error: e.message }); }
+    }
+    commit(store);
+    return out;
+  } catch (e) {
+    console.error(e);
+    return reply(500, { error: 'Something went wrong.' });
+  }
+}
+window.fetch = (input, init) => {
+  let url;
+  try { url = new URL(typeof input === 'string' ? input : input.url, location.href); } catch { return realFetch(input, init); }
+  if (!url.pathname.includes('/api/')) return realFetch(input, init);
+  return Promise.resolve().then(() => handle(url, init || {}));
+};
+
+window.BB = {
+  reset() { try { localStorage.removeItem(KEY); localStorage.removeItem('bb-demo-v1'); } catch {} memory = null; },
+  roles: Object.keys(ROLE_USER),
+};
+
+// ---------- boot data for the app page (what the server inlines into the HTML) ----------
+if (window.__BB_APP) {
+  const as = new URLSearchParams(location.search).get('as') || (window.__BB_APP === 'admin' ? 'admin' : 'customer');
+  const role = ROLE_USER[as] ? as : 'customer';
+  if ((role === 'admin') !== (window.__BB_APP === 'admin')) {
+    location.replace((role === 'admin' ? 'admin.html' : 'app.html') + '?as=' + role);
+  } else {
+    const store = open(), user = store.userById(ROLE_USER[role]);
+    if (store.isDisabled(user.id)) {
+      addEventListener('DOMContentLoaded', () => { document.body.textContent = 'This demo account is disabled. '; const b = document.createElement('button'); b.textContent = 'Reset demo data'; b.onclick = () => { window.BB.reset(); location.reload(); }; document.body.append(b); });
+    }
+    window.__BOOT = { me: { id: user.id, role: user.role, name: user.name }, state: store.stateFor(user) };
+    commit(store);
+  }
+}

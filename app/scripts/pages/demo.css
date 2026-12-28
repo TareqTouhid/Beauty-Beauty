@@ -1,0 +1,54 @@
+/* Unified page atmosphere: Home palette (#15101b -> #35006f -> #7136ac -> #d2b5ed -> #eeebef), evenly spaced stops so there is no visible edge; fully light before body copy. */
+html body.benchmark-mobile #app:has(.shell:not(.bench-home):not(.bench-calendar)){
+ background:linear-gradient(180deg,#15101b 0px,#24093f calc(var(--intro-end,152px)*.3),#35006f calc(var(--intro-end,152px)*.65),#52208c calc(var(--intro-end,152px)*.95),#7136ac calc(var(--intro-end,152px)*1.2),#9c72c8 calc(var(--intro-end,152px)*1.45),#c3a4e3 calc(var(--intro-end,152px)*1.7),#ddcbef calc(var(--intro-end,152px)*1.95),#eeebef calc(var(--intro-end,152px)*2.25)) no-repeat #eeebef;
+ background-size:100% calc(var(--intro-end,152px)*2.25)}
+html body.benchmark-mobile #app:has(.shell:not(.bench-home):not(.bench-calendar):not(:has(>.hero-mini))){
+ background:linear-gradient(180deg,#15101b 0px,#24093f 25px,#35006f 60px,#52208c 90px,#7136ac 115px,#9c72c8 145px,#c3a4e3 175px,#ddcbef 205px,#eeebef 240px) no-repeat #eeebef;
+ background-size:100% 240px}
+html body.benchmark-mobile #app:has(.checkout-shell){
+ background:linear-gradient(180deg,#15101b 0px,#24093f 35px,#35006f 85px,#52208c 125px,#7136ac 160px,#9c72c8 195px,#c3a4e3 230px,#ddcbef 265px,#eeebef 310px) no-repeat #eeebef;
+ background-size:100% 310px}
+html body.benchmark-mobile .shell:not(.bench-home):not(.bench-calendar):before{display:none}
+html body.benchmark-mobile .shell > .hero-mini{background:transparent;box-shadow:none}
+
+/* No visible scrollbars in the app (scrolling still works) */
+html,body,#app,*{scrollbar-width:none;-ms-overflow-style:none}
+html::-webkit-scrollbar,body::-webkit-scrollbar,#app::-webkit-scrollbar,*::-webkit-scrollbar{display:none;width:0;height:0}
+
+
+/* Motion: subtle screen transition when switching tabs (respects reduced motion) */
+@keyframes screenIn{from{opacity:0;transform:translateY(10px) scale(.992)}to{opacity:1;transform:none}}
+@keyframes navPop{0%{transform:scale(1)}40%{transform:scale(1.14) translateY(-2px)}100%{transform:scale(1)}}
+.shell.enter{animation:screenIn .32s cubic-bezier(.22,1,.36,1) both}
+.nav .active svg,.nav .active .ico,.nav button.active>*:first-child{animation:navPop .34s cubic-bezier(.34,1.56,.64,1)}
+@media (prefers-reduced-motion:reduce){.shell.enter,.nav .active svg,.nav .active .ico,.nav button.active>*:first-child{animation:none}}
+
+/* Glass gem nav icons (no shadows) */
+.nav button .gem{width:26px;height:26px;overflow:visible;stroke:none;fill:none;stroke-width:0}
+.nav button .gem use{fill:url(#gemV);stroke:#ffffffb8;stroke-width:.8;filter:none}
+.nav button .gem .hl{fill:#ffffff8a;stroke:none}
+.nav button.active .gem use{fill:url(#gemV);stroke:#ffffffcc}
+.nav button:not(.active):hover .gem{transform:translateY(-2px) rotate(-3deg)}
+.nav button .gem{transition:transform .3s cubic-bezier(.34,1.56,.64,1)}
+
+/* Hierarchy: search = hero (solid white), chips = glass, location card = quiet tint, salon cards stay white */
+html body.benchmark-mobile .search{background:#fff;box-shadow:0 0 0 4px #ffffff40}
+html body.benchmark-mobile .categories .chip:not(.active):not(.on):not([aria-pressed=true]){background:#ffffff4d;border:1px solid #ffffff99;color:#35006f;backdrop-filter:blur(10px)}
+html body.benchmark-mobile .location-card{background:#ffffff59;border:1px solid #ffffff8c;box-shadow:none;backdrop-filter:blur(10px)}
+html body.benchmark-mobile .location-card .chip{background:#ffffffb8}
+/* Thumb-scroll rows: full-bleed to the screen edge, no fades, no end gap */
+html body.benchmark-mobile .categories,html body.benchmark-mobile .days{margin-left:-16px;margin-right:-16px;padding-left:16px;padding-right:0;-webkit-mask-image:none;mask-image:none;overflow-x:auto;scroll-padding-left:16px;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain;touch-action:pan-x;cursor:grab}
+html body.benchmark-mobile .categories::after,html body.benchmark-mobile .days::after{content:"";flex:0 0 16px}
+.dragging{cursor:grabbing!important;user-select:none}
+
+/* Readability on the purple gradient: the first heading block under a screen intro (and on screens without an intro)
+   sits on the mid-purple part of the gradient, so it uses light text; everything on the pale end keeps dark text. */
+html body.benchmark-mobile .shell > .hero-mini + .section > .section-head:first-child h2,
+html body.benchmark-mobile .shell:not(:has(>.hero-mini)) > .section:first-child > .section-head:first-child h2{color:#fff}
+html body.benchmark-mobile .shell > .hero-mini + .section > .section-head:first-child .muted,
+html body.benchmark-mobile .shell:not(:has(>.hero-mini)) > .section:first-child > .section-head:first-child .muted{color:#fff;font-weight:500}
+html body.benchmark-mobile .shell > .hero-mini + .section > .section-head:first-child .textbtn,
+html body.benchmark-mobile .shell:not(:has(>.hero-mini)) > .section:first-child > .section-head:first-child .textbtn{color:#fff;text-decoration:underline;text-underline-offset:3px}
+html body.benchmark-mobile .shell:not(:has(>.hero-mini)) > .section:first-child > .stack > .empty:only-child{color:#fff;border-color:#ffffff8c}
+/* Calendar time labels sit on the pale lilac panel */
+html body.benchmark-mobile .clock small{color:#4a3a5c}

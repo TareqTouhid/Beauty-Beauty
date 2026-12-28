@@ -8,11 +8,12 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node --test test/api.test.mjs",
+    "test": "node --test test/api.test.mjs test/pages.test.mjs",
     "seed": "node ../db/seed.mjs",
     "images": "node scripts/build-images.mjs",
     "lint:tokens": "node scripts/check-tokens.mjs",
-    "shots": "node scripts/screenshots.mjs"
+    "shots": "node scripts/screenshots.mjs",
+    "build:pages": "node scripts/build-pages.mjs"
   },
   "devDependencies": {
     "sharp": "^0.34.0"
