@@ -98,6 +98,13 @@ export class Store {
   // Only optional messages can be switched off; booking, payment and security notices are always delivered.
   prefs(userId) { return { reviews: true, offers: true, ...this.getKv('prefs:' + userId, {}) }; }
   concierge() { return { enabled: true, variant: 'grounded', ...this.getKv('concierge', {}) }; }
+  isDisabled(userId) { return !!this.getKv('disabled:' + userId); }
+  accounts(bookings) {
+    return this.q("SELECT id,name,email,created FROM users WHERE role='customer'").all().map((u) => {
+      const mine = bookings.filter((b) => b.__owner === u.id);
+      return { id: u.id, name: u.name, email: u.email, joined: String(u.created).slice(0, 10), bookings: mine.length, noShows: mine.filter((b) => b.status === 'No-show').length, cancelled: mine.filter((b) => b.status === 'Cancelled').length, last: mine.map((b) => b.date).sort().at(-1) || '', disabled: this.isDisabled(u.id) };
+    });
+  }
   adminRole(userId) { return this.getKv('adminrole:' + userId, 'owner'); }
   /** Customers who have booked this salon, with the salon's own notes. */
   clients(salon, bookings) {
@@ -173,6 +180,7 @@ export class Store {
     if (!token) return null;
     const s = this.q('SELECT * FROM sessions WHERE token=?').get(sha(token));
     if (!s || s.expires < Date.now()) return null;
+    if (this.getKv('disabled:' + s.user_id)) return null;
     return this.userById(s.user_id);
   }
   endSession(token) { this.q('DELETE FROM sessions WHERE token=?').run(sha(token)); }
@@ -209,7 +217,8 @@ export class Store {
     const visBookingIds = new Set(bookings.filter((b) => role === 'admin' || (role === 'seller' ? b.salon === user.salon : b.owner !== 'other')).map((b) => b.id));
     const issues = D('issues').filter((i) => role === 'admin' || i.__owner === me || (role === 'seller' && i.__owner === user.salon))
       .map((i) => ({ ...this.strip(i), status: caseStatus(i.status), owner: i.__owner === me ? 'demo' : i.__owner }));
-    const reviews = D('reviews').filter((r) => role === 'admin' || !r.hidden).map((r) => this.strip(r));
+    // Hidden reviews stay visible to their author and salon so they can appeal.
+    const reviews = D('reviews').filter((r) => role === 'admin' || !r.hidden || r.__owner === me || (role === 'seller' && r.__salon === user.salon)).map((r) => this.strip(r));
     const ledger = D('ledger').filter((l) => role === 'admin' || visBookingIds.has(l.booking)).map((l) => this.strip(l));
     const waitlist = D('waitlist').filter((w) => role === 'admin' || (role === 'seller' && w.__salon === user.salon)).map((w) => this.strip(w));
     const notifs = D('notifs').filter((n) => n.role === role && (role === 'admin' || (role === 'seller' ? n.salon === user.salon : n.user === me)))
@@ -228,7 +237,7 @@ export class Store {
       clients: role === 'seller' ? this.clients(user.salon, bookingsAll) : [],
       adminRole: role === 'admin' ? this.adminRole(user.id) : '',
       concierge: this.concierge(),
-      ...(role === 'admin' ? { evalCases: this.getKv('evalCases', []), evalReviews: this.getKv('evalReviews', {}), releases: this.getKv('releases', []), feedbackLog: this.getKv('feedback', []) } : {}),
+      ...(role === 'admin' ? { evalCases: this.getKv('evalCases', []), evalReviews: this.getKv('evalReviews', {}), releases: this.getKv('releases', []), feedbackLog: this.getKv('feedback', []), accounts: this.accounts(bookingsAll), failures: this.getKv('failures', []) } : {}),
       refunds, payouts, priceHistory, balances, categories: this.categories(), audit: role === 'customer' ? [] : D('audit').filter((a) => role === 'admin' || a.__salon === user.salon).slice(0, 200).map((a) => this.strip(a)),
       salons: role === 'customer' ? salons.filter((s) => s.approved) : salons,
       services, staff, bookings, coupons, issues, reviews, ledger, waitlist, notifs, favorites,
@@ -285,8 +294,8 @@ export class Store {
           if (isCust && clip(raw.guest, 60).trim()) nb.guest = clip(raw.guest, 60).trim();
           if (raw.coupon) nb.coupon = clip(raw.coupon, 20).toUpperCase();
           if (isCust && this.getKv(`client:${nb.salon}:${clientKey(nb.salon, user.id)}`, {}).blocked) { err('This salon is not taking online bookings from this account. Contact the salon.'); continue; }
-          const bad = validateBooking(nb, { today: TODAY, services, staff, salons, bookings: allForSalon(), coupons });
-          if (bad) { err(bad); continue; }
+          const bad = validateBooking(nb, { today: TODAY, services, staff, salons, bookings: allForSalon(), coupons, buffer: settings.bufferMin, maxDays: settings.maxDays });
+          if (bad) { err(bad); this.setKv('failures', [{ at: new Date().toISOString(), salon: clip(nb.salon, 40), date: clip(nb.date, 10), reason: bad }, ...this.getKv('failures', [])].slice(0, 100)); continue; }
           const failed = isCust && nb.status === 'Payment pending';
           if (nb.coupon) { const c = coupons.find((x) => x.salon === nb.salon && x.code === nb.coupon); nb.promo = { code: c.code, percent: c.percent, funder: 'salon' }; }
           Object.assign(nb, logged(nb, role, isCust ? 'Booked' : 'Walk-in added', `${nb.date} ${hhmm(nb.start)}`));
@@ -334,7 +343,7 @@ export class Store {
           } else if (cur.status === 'Confirmed' && raw.status === 'Confirmed' && (raw.date !== cur.date || raw.start !== cur.start)) {
             const cand = { ...cur, date: raw.date, start: raw.start, end: raw.end, delay: 0,
               items: Array.isArray(raw.items) ? raw.items.map((i) => ({ service: i.service, name: services.get(i.service)?.name ?? '', staff: i.staff, start: i.start, end: i.end, price: i.price, resource: i.resource })) : [], total: raw.total };
-            const bad = validateBooking(cand, { today: TODAY, services, staff, salons, bookings: allForSalon(), coupons, existing: cur });
+            const bad = validateBooking(cand, { today: TODAY, services, staff, salons, bookings: allForSalon(), coupons, existing: cur, buffer: settings.bufferMin, maxDays: settings.maxDays });
             if (bad) err(bad); else { next = logged(cand, role, 'Rescheduled', `${cur.date} ${hhmm(cur.start)} to ${cand.date} ${hhmm(cand.start)}`); changed = true; notifyUser(user.id, `${cur.id} rescheduled to ${cand.date}.`); notifySalon(cur.salon, `Booking ${cur.id} rescheduled to ${cand.date}.`); }
           }
         } else if (role === 'seller' && cur.salon === ownSalon) {
@@ -350,7 +359,7 @@ export class Store {
           } else if (cur.status === 'Confirmed' && (!raw.status || raw.status === 'Confirmed') && ((raw.date && raw.date !== cur.date) || (isNum(raw.start) && raw.start !== cur.start))) {
             const shift = raw.start - cur.start;
             const cand = { ...cur, date: raw.date, start: raw.start, end: cur.end + shift, delay: 0, items: cur.items.map((i) => ({ ...i, start: i.start + shift, end: i.end + shift })) };
-            const bad = reason ? validateBooking(cand, { today: TODAY, services, staff, salons, bookings: allForSalon(), coupons, existing: cur }) : 'Give a reason for moving the appointment.';
+            const bad = reason ? validateBooking(cand, { today: TODAY, services, staff, salons, bookings: allForSalon(), coupons, existing: cur, buffer: settings.bufferMin, maxDays: settings.maxDays }) : 'Give a reason for moving the appointment.';
             if (bad) err(bad);
             else {
               next = logged({ ...cand, salonMoved: true }, role, 'Rescheduled', `${cur.date} ${hhmm(cur.start)} to ${cand.date} ${hhmm(cand.start)}: ${reason}`); changed = true;
@@ -379,6 +388,16 @@ export class Store {
           if (isNum(raw.delay) && raw.delay !== cur.delay && raw.delay >= 0 && raw.delay <= 120 && isLive(next)) {
             next = logged({ ...next, delay: Math.round(raw.delay) }, role, 'Delay', `${Math.round(raw.delay)} min`); changed = true;
             notifyUser(__owner, `${cur.id}: ${next.delay ? `expected delay of ${next.delay} min` : 'back on schedule'}.`);
+          }
+        }
+        if (role === 'admin' && perms.includes('cases') && raw.status === 'Cancelled' && ['Confirmed', 'Requested', 'Payment pending'].includes(cur.status)) {
+          const reason = clip(raw.reason, 300).trim();
+          if (!reason) err('Give a reason for the correction.');
+          else {
+            next = logged({ ...next, status: 'Cancelled', payment: 'Released', fee: 0, reason }, role, 'Cancelled', `By the platform: ${reason}`); delete next.heldUntil; changed = true;
+            if (__owner && cur.status !== 'Payment pending') ledger(cur, 'Release (demo)', cur.deposit ?? cur.total);
+            notifyUser(__owner, `${cur.id} was cancelled by the platform: ${reason}. Nothing is charged.`); notifySalon(cur.salon, `${cur.id} was cancelled by the platform: ${reason}`);
+            this.audit(user, 'Booking corrected', cur.id, reason);
           }
         }
         if (changed) {
@@ -429,6 +448,7 @@ export class Store {
         if (role === 'admin') {
           if (!perms.includes('salons')) continue;
           next.name = clip(s.name, 80) || old.name;
+          if (typeof s.featured === 'boolean' && s.featured !== !!old.featured) { next.featured = s.featured; this.audit(user, s.featured ? 'Salon featured' : 'Salon unfeatured', old.id); }
           let verification = VERIFICATION.includes(s.verification) ? s.verification : before.verification;
           let listing = LISTING.includes(s.listing) ? s.listing : before.listing;
           // A plain approve/suspend toggle maps onto the two statuses.
@@ -465,6 +485,8 @@ export class Store {
       for (const r of list('reviews')) {
         const ex = reviews.find((x) => x.booking === r?.booking);
         if (ex) { if (perms.includes('reviews') && !!r.hidden !== !!ex.hidden) { this.put('reviews', ex.booking, { ...this.strip(ex), hidden: !!r.hidden }, ex.salon); this.audit(user, r.hidden ? 'Review hidden' : 'Review restored', ex.booking); }
+          const appeal = clip(r.appeal, 300).trim();
+          if (role !== 'admin' && appeal && ex.hidden && !ex.appeal && (ex.__owner === user.id || ex.salon === ownSalon)) this.put('reviews', ex.booking, { ...this.strip(ex), appeal }, ex.salon, ex.__owner);
           // Anyone who can see a review may report it; a moderator decides.
           const why = clip(r.report, 300).trim();
           if (role !== 'admin' && why && !ex.report && (role === 'customer' || ex.salon === ownSalon)) this.put('reviews', ex.booking, { ...this.strip(ex), report: why }, ex.salon, ex.__owner);
@@ -489,19 +511,28 @@ export class Store {
           const from = caseStatus(ex.status), reply = i.reply !== ex.reply ? clip(i.reply, 1000).trim() : '';
           const moving = i.status && caseStatus(i.status) !== from;
           if (moving && !canMoveCase(from, i.status)) { err(`A case cannot move from ${from} to ${clip(i.status, 20)}.`); continue; }
-          if (!moving && !reply) continue;
+          const priority = ['Low', 'Normal', 'High', 'Urgent'].includes(i.priority) && i.priority !== ex.priority ? i.priority : null;
+          const assignee = typeof i.assignee === 'string' && i.assignee !== ex.assignee ? clip(i.assignee, 80).trim() : null;
+          if (moving && i.status === 'Resolved' && !reply && !ex.reply) { err('Record the resolution before resolving a case.'); continue; }
+          if (!moving && !reply && !priority && assignee === null) continue;
           let n = { ...this.strip(ex), status: moving ? i.status : from };
           if (moving) n = logged(n, role, n.status);
+          if (moving && n.status === 'Resolved') n.resolution = reply || ex.reply;
+          if (priority) n = logged({ ...n, priority }, role, 'Priority', priority);
+          if (assignee !== null) n = logged({ ...n, assignee }, role, 'Assigned to', assignee);
           if (reply) n = logged({ ...n, reply }, role, 'Reply', reply);
           this.put('issues', ex.id, n, null, ex.__owner);
-          this.audit(user, 'Case updated', ex.id, moving ? `${from} to ${n.status}` : 'Reply sent');
+          this.audit(user, 'Case updated', ex.id, moving ? `${from} to ${n.status}` : reply ? 'Reply sent' : 'Triage');
+          if (!moving && !reply) continue;
           const owner = this.userById(ex.__owner);
           if (owner) notifyUser(owner.id, `Support case ${ex.id}: ${reply || n.status}`); else notifySalon(ex.__owner, `Support case ${ex.id}: ${reply || n.status}`);
           continue;
         }
         if (role === 'admin' || !/^T-[A-Z0-9]{3,12}$/.test(String(i?.id))) continue;
         const owner = role === 'customer' ? user.id : ownSalon;
-        this.put('issues', i.id, logged({ id: i.id, subject: clip(i.subject, 120), detail: clip(i.detail, 1000), status: 'New' }, role, 'New'), null, owner);
+        const about = current.get(i.booking);
+        const link = about && (about.__owner === user.id || (role === 'seller' && about.salon === ownSalon)) ? { booking: about.id, salonId: about.salon } : {};
+        this.put('issues', i.id, logged({ id: i.id, subject: clip(i.subject, 120), detail: clip(i.detail, 1000), status: 'New', priority: 'Normal', ...link }, role, 'New'), null, owner);
       }
       for (const w of list('waitlist')) {
         const ex = this.all('waitlist').find((x) => x.id === w?.id);
@@ -593,6 +624,16 @@ export class Store {
         else for (const id of salons.keys()) notifySalon(id, text);
         this.audit(user, 'Announcement', a.audience, text);
       }
+      const acc = inc.account;
+      if (perms.includes('accounts') && acc && this.userById(acc.id)?.role === 'customer' && !!acc.disabled !== this.isDisabled(acc.id)) {
+        const reason = clip(acc.reason, 300).trim();
+        if (!reason) err('Give a reason for this account change.');
+        else {
+          this.setKv('disabled:' + acc.id, !!acc.disabled);
+          if (acc.disabled) this.q('DELETE FROM sessions WHERE user_id=?').run(acc.id);
+          this.audit(user, acc.disabled ? 'Account disabled' : 'Account restored', acc.id, reason);
+        }
+      }
       // --- AI quality: feedback from customers; tests, human review and releases by admins ---
       const fb = inc.feedback;
       if (role === 'customer' && fb && clip(fb.text, 500).trim()) {
@@ -656,6 +697,8 @@ export class Store {
         if (s && isNum(s.commission) && isNum(s.cancelHours) && isNum(s.deposit) && s.commission >= 0 && s.commission <= 100 && s.cancelHours >= 0 && s.cancelHours <= 720 && s.deposit >= 0 && s.deposit <= 10000) {
           const n = { commission: s.commission, cancelHours: s.cancelHours, deposit: s.deposit };
           if (/^[A-Z]{3}$/.test(s.currency)) n.currency = s.currency;
+          if (Number.isInteger(s.bufferMin) && s.bufferMin >= 0 && s.bufferMin <= 60) n.bufferMin = s.bufferMin;
+          if (Number.isInteger(s.maxDays) && s.maxDays >= 1 && s.maxDays <= 365) n.maxDays = s.maxDays;
           if (typeof s.region === 'string' && s.region.trim()) n.region = clip(s.region, 60).trim();
           if (JSON.stringify(n) !== JSON.stringify(settings)) { this.setKv('settings', n); this.audit(user, 'Policy changed', 'settings', `${JSON.stringify(settings)} to ${JSON.stringify(n)}`); }
         }

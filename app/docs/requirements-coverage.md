@@ -4,7 +4,8 @@ Audit of `app/` against the requirements document (customer app, salon app, admi
 One row per requirement area. The document's scenario bullets sit under these areas, so **Existing** means the main behaviour works, not that every listed edge case has been tested.
 Area IDs (CA-, SA-, AD-, AC-, EL-) follow the document's headings. BB-, AI- and EVAL- IDs are the document's own.
 
-The root GitHub Pages demo is a separate browser-only copy and is not covered by this table.
+The root GitHub Pages demo is a separate browser-only copy and is not covered by this table. Payments are simulated and nothing here was tested against real providers.
+Last verified with `npm test` (29 tests) and the 300 AI evaluation cases.
 
 ## Summary
 
@@ -13,11 +14,28 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | Non-negotiable product rules (priority P0) | 12 | 6 | 2 | 20 |
 | Customer app | 25 | 24 | 4 | 53 |
 | Salon app | 33 | 30 | 6 | 69 |
-| Admin dashboard | 17 | 25 | 33 | 75 |
-| AI Concierge | 16 | 21 | 9 | 46 |
-| AI Evaluation Lab | 13 | 27 | 2 | 42 |
+| Admin dashboard | 24 | 42 | 9 | 75 |
+| AI Concierge | 18 | 27 | 1 | 46 |
+| AI Evaluation Lab | 13 | 28 | 1 | 42 |
 | AI acceptance rules | 21 | 8 | 1 | 30 |
-| **All** | 137 | 141 | 57 | 335 |
+| **All** | 146 | 165 | 24 | 335 |
+
+## Deferred
+
+Every area marked Missing is listed here with the reason. Areas marked Partial say in their row what is still not covered.
+
+| Why it is deferred | Areas |
+|---|---|
+| Needs a data model change: separate accounts, businesses and branches. Best done with the move to the Postgres schema, which is not approved yet. | BB-001 (One account, several product roles), BB-002 (Business and branch are separate), SA-A4 (Branches), AD-B6 (Branches) |
+| Needs a payment gateway. Payments are simulated by your decision. | CA-E2 (Payment method), CA-E3 (Card scenarios), CA-E4 (OTP, redirect, wallet) |
+| Needs file storage for uploaded images. | CA-C2 (Gallery), SA-A5 (Gallery) |
+| Needs individual staff sign-ins. | SA-F3 (Roles and permissions) |
+| Needs a rule for matching and merging customer records; accounts are currently unique by email only. | SA-H7 (Duplicate customers) |
+| Needs a pricing and plan decision from you. | SA-I6 (Subscription plan), AD-N (Plans and monetisation) |
+| Needs outside providers (email, SMS, calendar, webhooks, monitoring). | SA-I7 (Integrations), AD-L1 (Notification templates), AD-L2 (Delivery monitoring), AD-M1 (Providers), AD-M2 (Integration health), AD-M3 (Webhooks and background work), AD-M4 (Incidents) |
+| Needs anonymous browsing, which changes how sign-in and data access work. | AC-A2 (Guest and signed-in), AI-002 (Public browsing without sign-in) |
+| Needs secure support impersonation, which should not be built without a security design. | AD-K5 (Secure support access) |
+| The lab covers one project; multiple workspaces add nothing for this portfolio build. | EL-A (Projects and workspace) |
 
 ## Non-negotiable product rules (priority P0)
 
@@ -182,7 +200,7 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 |---|---|---|---|
 | AD-A1 | Marketplace KPIs | Partial | Four KPIs |
 | AD-A2 | Booking activity | Partial | 7-day bars, no filters |
-| AD-A3 | Growth | Missing |  |
+| AD-A3 | Growth | Partial | Bookings by month and account counts |
 | AD-A4 | Operational issues | Partial | Verification, tickets, eval |
 | AD-B1 | Registered salons | Existing | Searchable list |
 | AD-B2 | Applications | Partial | Approve only |
@@ -190,60 +208,60 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | AD-B4 | Salon and branch status | Existing | Listing status with reason; affected customers told |
 | AD-B5 | Review profiles and catalogues | Partial | Catalogue table |
 | AD-B6 | Branches | Missing |  |
-| AD-B7 | Salon complaints | Missing |  |
+| AD-B7 | Salon complaints | Partial | Complaint count per salon and linked cases |
 | AD-C1 | All bookings | Existing |  |
 | AD-C2 | Search and filter | Partial | Text search |
 | AD-C3 | Booking details | Partial | No lifecycle history |
 | AD-C4 | Monitor statuses | Partial |  |
-| AD-C5 | Booking failures | Missing |  |
-| AD-C6 | Exceptional corrections | Missing |  |
+| AD-C5 | Booking failures | Existing | Rejected booking attempts with the reason |
+| AD-C6 | Exceptional corrections | Partial | Cancel as platform correction, audited; no other edits |
 | AD-D1 | Customers | Partial | Names and counts from bookings |
 | AD-D2 | Search customers | Partial | Name only |
-| AD-D3 | Activity history | Missing |  |
+| AD-D3 | Activity history | Partial | Booking counts, no-shows, cancellations and last visit |
 | AD-D4 | Customer reports | Partial | Generic tickets |
-| AD-D5 | Account controls | Missing |  |
-| AD-D6 | Privacy requests | Missing |  |
+| AD-D5 | Account controls | Existing | Disable or restore with a reason |
+| AD-D6 | Privacy requests | Partial | Customer downloads own data and can request deletion; deletion is manual |
 | AD-E1 | View reviews | Existing |  |
 | AD-E2 | Reported content | Existing | Reviews can be reported and are flagged for a moderator |
-| AD-E3 | Investigate reviews | Missing |  |
+| AD-E3 | Investigate reviews | Existing | Booking facts beside each review |
 | AD-E4 | Moderate | Partial | Hide or restore, no reason |
-| AD-E5 | Appeals | Missing |  |
-| AD-E6 | Trust and safety | Missing |  |
+| AD-E5 | Appeals | Existing | Author or salon can appeal a hidden review |
+| AD-E6 | Trust and safety | Partial | Complaints, no-shows and reports per salon; no risk scoring |
 | AD-F1 | Ledger | Partial | Written by the server only |
 | AD-F2 | Payment records | Partial |  |
 | AD-F3 | Salon earnings | Existing |  |
 | AD-F4 | Commissions | Partial | One rate applied to past bookings too |
 | AD-F5 | Settlements | Existing | Outstanding amount per salon using the agreed commission |
 | AD-F6 | Payouts | Existing | Scheduled, processing, paid or failed; simulated |
-| AD-F7 | Discrepancies | Missing |  |
+| AD-F7 | Discrepancies | Partial | Completed bookings are checked against money records |
 | AD-G1 | Refund requests | Existing | Reviewed step by step |
-| AD-G2 | Disputes | Missing |  |
+| AD-G2 | Disputes | Partial | Cases linked to a booking; no card disputes |
 | AD-G3 | Booking and payment history | Partial | Ledger rows per booking |
 | AD-G4 | Decisions | Partial | Approve or reject a refund |
-| AD-G5 | Resolution record | Missing |  |
+| AD-G5 | Resolution record | Existing | A resolution is required and stored |
 | AD-H1 | Marketplace settings | Partial | Commission, cancel hours, deposit |
 | AD-H2 | Categories and taxonomy | Partial | Add categories; no rename or merge |
-| AD-H3 | Policies with snapshots | Missing |  |
-| AD-H4 | Coupons and promotions | Missing | Salon coupons only |
-| AD-H5 | Booking rules | Missing | Hold time is hard-coded |
-| AD-H6 | Discovery and ranking | Missing |  |
-| AD-H7 | Coverage | Missing |  |
+| AD-H3 | Policies with snapshots | Partial | Policy is stored on each booking and changes are listed |
+| AD-H4 | Coupons and promotions | Partial | View and switch coupons; no platform-funded promotions |
+| AD-H5 | Booking rules | Existing | Cancellation window, fee, service gap and days ahead |
+| AD-H6 | Discovery and ranking | Partial | Featured salons sort first |
+| AD-H7 | Coverage | Partial | Salons and services by area and category |
 | AD-H8 | Feature controls | Partial | Concierge can be switched off |
 | AD-I1 | Concierge settings | Partial | Switch and variant |
-| AD-I2 | Supported tasks | Missing |  |
-| AD-I3 | Knowledge sources | Missing |  |
-| AD-I4 | Tools and permissions | Missing |  |
-| AD-I5 | Prompt versions | Missing |  |
+| AD-I2 | Supported tasks | Partial | Read-only list |
+| AD-I3 | Knowledge sources | Partial | Read-only list |
+| AD-I4 | Tools and permissions | Partial | Read-only list of read-only tools |
+| AD-I5 | Prompt versions | Partial | No prompts; engine version shown |
 | AD-I6 | AI activity and safety | Partial | Feedback list |
 | AD-I7 | Link to Evaluation Lab | Existing |  |
 | AD-J1 | Admin accounts | Existing | Owner creates admin accounts |
 | AD-J2 | Roles and permissions | Existing | Four fixed roles |
-| AD-J3 | Security settings | Missing |  |
+| AD-J3 | Security settings | Partial | Roles and account disabling; no two-step sign-in |
 | AD-J4 | Admin activity | Existing | Audit log screen |
 | AD-J5 | Audit history | Partial | Searchable log |
 | AD-J6 | Important platform changes | Existing | Policy, category and status changes are logged |
 | AD-K1 | Receive support requests | Existing | Customer and salon cases |
-| AD-K2 | Assign and prioritise | Missing |  |
+| AD-K2 | Assign and prioritise | Existing | Priority and assignee |
 | AD-K3 | Communicate | Partial | Reply to requester; no internal notes |
 | AD-K4 | Track resolution | Existing | Lifecycle with history |
 | AD-K5 | Secure support access | Missing |  |
@@ -272,7 +290,7 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | AC-C3 | Compare | Partial | Options show price, time and duration side by side |
 | AC-D1 | Explain services | Partial | Lists matching services with duration and price; no written descriptions |
 | AC-D2 | Compare services | Partial | Side by side by price and duration |
-| AC-D3 | Multi-service selection | Missing |  |
+| AC-D3 | Multi-service selection | Partial | Finds one salon offering both treatments |
 | AC-E1 | Available slots | Partial | Today only |
 | AC-E2 | Explain constraints | Partial | Says when a salon confirms requests |
 | AC-E3 | Stale availability | Existing | Checkout revalidates |
@@ -282,25 +300,25 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | AC-F4 | Submit request | Existing | Normal checkout |
 | AC-F5 | Manual approval | Existing | Request-to-book salons are labelled and the booking stays Requested |
 | AC-G1 | Explain costs | Partial | Price only |
-| AC-G2 | Guide payment | Missing |  |
+| AC-G2 | Guide payment | Partial | Explains the payment options; the customer pays at checkout |
 | AC-G3 | Payment information | Existing | Explains payment and cancellation policy |
 | AC-G4 | Refunds | Partial | Declines to act |
 | AC-H1 | Retrieve appointments | Existing | Next appointment from the customer's own bookings |
 | AC-H2 | Explain status | Existing | Status, payment and delay |
 | AC-H3 | Guide cancellation | Partial | Points to the appointment screen |
 | AC-H4 | Guide rescheduling | Partial | Opens the appointment; the customer reschedules there |
-| AC-H5 | Preparation | Missing |  |
+| AC-H5 | Preparation | Existing | Salon policies, address and check-in code |
 | AC-H6 | Visit progress | Partial | Status and delay; no live queue |
-| AC-H7 | Rebooking | Missing |  |
-| AC-I1 | Service questions | Missing |  |
+| AC-H7 | Rebooking | Existing | Opens the last visit to book again |
+| AC-I1 | Service questions | Partial | Duration, price and salon description |
 | AC-I2 | Booking questions | Partial | Keyword answers |
 | AC-I3 | Payment questions | Existing | Deposit, balance and cancellation |
-| AC-I4 | Marketplace questions | Missing |  |
+| AC-I4 | Marketplace questions | Partial | Verified salons and areas |
 | AC-J1 | Escalation triggers | Partial | Keyword triggers |
 | AC-J2 | Create support case | Existing | One tap creates a case with the request text |
 | AC-J3 | Human handoff | Partial | Case goes to the admin queue; no live chat |
-| AC-K1 | Context | Missing |  |
-| AC-K2 | Personalisation | Missing |  |
+| AC-K1 | Context | Partial | Keeps the last search for a follow-up |
+| AC-K2 | Personalisation | Partial | Marks saved salons |
 | AC-K3 | Feedback on answers | Existing | Ratings stored without the account |
 | AC-L1 | Identity and authorisation | Existing | No private retrieval; refuses |
 | AC-L2 | Data protection | Existing | Nothing leaves the browser |
@@ -343,7 +361,7 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | EL-H2 | Tool reliability | Partial | Tool argument failure count |
 | EL-H3 | Latency and cost | Partial | Local latency; the rules engine has no model cost |
 | EL-H4 | Safety and privacy | Existing | Gates |
-| EL-H5 | Review synthetic labels | Missing |  |
+| EL-H5 | Review synthetic labels | Partial | Synthetic results can be reviewed one by one |
 | EL-H6 | Export | Partial | JSON export; no follow-up items |
 | EL-I | Adversarial testing | Partial | Deny, consent, safety groups |
 | EL-J1 | Prompt versions | Partial | Recorded as none: there are no prompts |

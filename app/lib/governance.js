@@ -43,8 +43,8 @@ export function salonBalance(salon, bookings, ledger, payouts, commission) {
 
 /** What each admin role may change. The first admin is the owner. */
 export const ADMIN_ROLES = {
-  owner: ['settings', 'salons', 'catalogue', 'reviews', 'cases', 'money', 'announcements', 'ai'],
+  owner: ['settings', 'salons', 'catalogue', 'reviews', 'cases', 'money', 'announcements', 'ai', 'accounts'],
   moderator: ['salons', 'catalogue', 'reviews', 'announcements', 'ai'],
-  support: ['cases', 'reviews'],
+  support: ['cases', 'reviews', 'accounts'],
   finance: ['money'],
 };

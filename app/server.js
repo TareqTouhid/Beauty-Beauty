@@ -107,6 +107,7 @@ export const server = createServer(async (req, res) => {
       // Always run a hash comparison so timing does not reveal whether the account exists.
       const ok = checkPassword(String(password || ''), u?.pw || 'scrypt$00$00');
       if (!u || !ok) return send(res, 401, { error: 'Incorrect email or password.' });
+      if (store.isDisabled(u.id)) return send(res, 403, { error: 'This account is disabled. Contact support.' });
       if (u.role === 'admin') store.audit(u, 'Signed in', u.id);
       return send(res, 200, { ok: true, role: u.role }, 'application/json', { 'Set-Cookie': setCookie(cname(url), store.newSession(u.id), 30 * 86400) });
     }

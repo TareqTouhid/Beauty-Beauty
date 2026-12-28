@@ -12,7 +12,7 @@ Found while reading the code for the feature/edge-case doc. Paste into the Claud
 | G6 | (Fixed)  Payouts and priceHistory not saved | No server handler, lost on reload | Add server storage |
 | G7 | (Fixed)  Cancellation window not enforced | cancelHours is documented only; refund/fee computed in client | Enforce on server |
 | G8 | Suspend salon / shift changes leave old bookings | Validation only on new or rescheduled bookings | Flag or re-check affected bookings |
-| G9 | No customer waitlist join | Waitlist seeded only | Add join action |
+| G9 | (Fixed)  No customer waitlist join | Waitlist seeded only | Add join action |
 | G10 | Salon sees "Payment pending" booking (confirm) | Only the notification is withheld; README says salon told only on success | Decide hide vs label |
 | G11 | Arabic/RTL partial | App itself says translation is partial | Finish strings |
 | G12 | Demo date vs real time | BB_TODAY fixed (2027-01-24) while hold expiry uses real time; dates timezone-free | One clock, store time zones |
