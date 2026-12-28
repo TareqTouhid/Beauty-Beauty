@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { validateBooking, isLive, SELLER_TRANSITIONS } from './booking.js';
+import { validateBooking, isLive, cancellationFee, SELLER_TRANSITIONS } from './booking.js';
 
 const SEED = JSON.parse(readFileSync(new URL('./seed.json', import.meta.url), 'utf8'));
 export const TODAY = process.env.BB_TODAY || '2027-01-24';
@@ -12,6 +12,9 @@ const HOLD_MS = 15 * 60 * 1000;
 const rid = (p, n = 6) => p + randomBytes(8).toString('hex').slice(0, n).toUpperCase();
 const clip = (s, n) => String(s ?? '').slice(0, n);
 const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
+const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+/** Appends to a booking's history. Only the server writes history; clients cannot edit it. */
+const logged = (booking, by, type, detail = '') => ({ ...booking, history: [...(booking.history || []), { at: new Date().toISOString(), by, type, detail }] });
 
 export function hashPassword(pw) {
   const salt = randomBytes(16);
@@ -65,7 +68,7 @@ export class Store {
       delete o.owner;
       put('bookings', o, o.salon, owner);
     });
-    SEED.coupons.forEach((o) => this.put('coupons', o.code, o, o.salon));
+    SEED.coupons.forEach((o) => this.put('coupons', `${o.salon}:${o.code}`, o, o.salon));
     SEED.issues.forEach((o) => put('issues', { ...o, owner: undefined }, null, o.owner === 'demo' ? 'u-customer' : o.owner));
     SEED.ledger.forEach((o) => put('ledger', o, null, null));
     SEED.waitlist.forEach((o) => put('waitlist', o, o.service.split('-')[1] ?? null));
@@ -82,11 +85,11 @@ export class Store {
   }
   all(coll) {
     return this.q('SELECT id,salon,owner,at,data FROM records WHERE coll=? ORDER BY at DESC, id').all(coll)
-      .map((r) => ({ ...JSON.parse(r.data), __owner: r.owner, __salon: r.salon, __at: r.at }));
+      .map((r) => ({ ...JSON.parse(r.data), __id: r.id, __owner: r.owner, __salon: r.salon, __at: r.at }));
   }
   getKv(k, d = null) { const r = this.q('SELECT v FROM kv WHERE k=?').get(k); return r ? JSON.parse(r.v) : d; }
   setKv(k, v) { this.q('INSERT INTO kv VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').run(k, JSON.stringify(v)); }
-  strip(o) { const { __owner, __salon, __at, ...rest } = o; return rest; }
+  strip(o) { const { __id, __owner, __salon, __at, ...rest } = o; return rest; }
 
   // ---------- users / sessions ----------
   userByEmail(e) { return this.q('SELECT * FROM users WHERE email=?').get(String(e).trim().toLowerCase()); }
@@ -136,8 +139,8 @@ export class Store {
   expireHolds() {
     for (const b of this.all('bookings')) {
       if (b.status === 'Payment pending' && b.heldUntil && b.heldUntil < Date.now()) {
-        const { __owner, __salon, __at, ...cur } = b;
-        const n = { ...cur, status: 'Cancelled', payment: 'Hold expired' }; delete n.heldUntil;
+        const { __id, __owner, __salon, __at, ...cur } = b;
+        const n = logged({ ...cur, status: 'Cancelled', payment: 'Hold expired' }, 'system', 'Hold expired'); delete n.heldUntil;
         this.put('bookings', b.id, n, b.salon, __owner);
         if (__owner) this.put('notifs', rid('N'), { role: 'customer', text: `Your held time for ${b.id} expired because payment was not completed.`, read: false, user: __owner }, null, null, Date.now());
       }
@@ -197,6 +200,10 @@ export class Store {
       const notifySalon = (salon, text) => this.put('notifs', rid('N'), { role: 'seller', text, read: false, salon }, null, null, Date.now());
       const notifyUser = (uid, text) => uid && this.put('notifs', rid('N'), { role: 'customer', text, read: false, user: uid }, null, null, Date.now());
       const ownSalon = user.salon;
+      const settings = this.getKv('settings', SEED.settings);
+      const currentPolicy = { cancelHours: settings.cancelHours, fee: settings.deposit, commission: settings.commission };
+      // Money records are written by the server only.
+      const ledger = (b, type, amount) => { const id = 'TX-' + rid('', 7); this.put('ledger', id, { id, booking: b.id, type, amount, date: TODAY }, b.salon); };
 
       // --- bookings (the critical path) ---
       const current = new Map(this.all('bookings').map((b) => [b.id, b]));
@@ -217,63 +224,71 @@ export class Store {
             code: isCust ? String(1000 + (randomBytes(2).readUInt16BE() % 9000)) : '0000', delay: 0, note: clip(raw.note, 300),
           };
           if (isCust && raw.deposit !== undefined) nb.deposit = isNum(raw.deposit) && raw.deposit >= 0 && raw.deposit <= nb.total ? raw.deposit : nb.total;
+          nb.policy = currentPolicy;
+          if (raw.coupon) nb.coupon = clip(raw.coupon, 20).toUpperCase();
           const bad = validateBooking(nb, { today: TODAY, services, staff, salons, bookings: allForSalon(), coupons });
           if (bad) { err(bad); continue; }
           const failed = isCust && nb.status === 'Payment pending';
+          if (nb.coupon) { const c = coupons.find((x) => x.salon === nb.salon && x.code === nb.coupon); nb.promo = { code: c.code, percent: c.percent, funder: 'salon' }; }
+          Object.assign(nb, logged(nb, role, isCust ? 'Booked' : 'Walk-in added', `${nb.date} ${hhmm(nb.start)}`));
+          if (failed) Object.assign(nb, logged(nb, 'system', 'Payment declined'));
           if (failed) { nb.heldUntil = Date.now() + HOLD_MS; nb.payAttempts = 1; }
           this.put('bookings', nb.id, nb, nb.salon, isCust ? user.id : null);
           current.set(nb.id, { ...nb, __owner: isCust ? user.id : null });
-          if (isCust) { const txid = 'TX-' + rid('', 7); this.put('ledger', txid, { id: txid, booking: nb.id, type: failed ? 'Payment failed (demo)' : 'Authorization (demo)', amount: failed ? 0 : (nb.deposit ?? nb.total), date: TODAY }, nb.salon); }
+          if (isCust) ledger(nb, failed ? 'Payment failed (demo)' : 'Authorization (demo)', failed ? 0 : (nb.deposit ?? nb.total));
           if (failed) { notifyUser(user.id, `Payment for ${nb.id} was declined (simulated). Your time is held for 15 minutes — retry from Appointments.`); continue; }
           notifySalon(nb.salon, `New booking ${nb.id} — ${nb.date} ${String(Math.floor(nb.start / 60)).padStart(2, '0')}:${String(nb.start % 60).padStart(2, '0')}`);
           if (isCust) notifyUser(user.id, `You're booked at ${salons.get(nb.salon).name}!`);
           continue;
         }
-        const { __owner, __salon, __at, ...cur } = ex;
+        const { __id, __owner, __salon, __at, ...cur } = ex;
         let next = { ...cur }, changed = false;
         if (role === 'customer' && __owner === user.id && cur.status === 'Payment pending') {
-          const tx = (type, amount) => { const id = 'TX-' + rid('', 7); this.put('ledger', id, { id, booking: cur.id, type, amount, date: TODAY }, cur.salon); };
-          if (raw.status === 'Cancelled') { next.status = 'Cancelled'; next.payment = 'Released'; delete next.heldUntil; changed = true; }
+          if (raw.status === 'Cancelled') { next = logged({ ...next, status: 'Cancelled', payment: 'Released' }, role, 'Cancelled', 'Before payment'); delete next.heldUntil; changed = true; }
           else if (raw.retry === 'success') {
             next.status = 'Confirmed'; next.payment = (cur.deposit ?? cur.total) < cur.total ? 'Deposit authorized' : 'Authorized'; delete next.heldUntil; changed = true;
-            tx('Authorization (demo)', cur.deposit ?? cur.total);
+            next = logged(next, role, 'Payment succeeded');
+            ledger(cur, 'Authorization (demo)', cur.deposit ?? cur.total);
             notifyUser(user.id, `Payment for ${cur.id} succeeded — you're booked!`); notifySalon(cur.salon, `New booking ${cur.id} — ${cur.date} ${String(Math.floor(cur.start / 60)).padStart(2, '0')}:${String(cur.start % 60).padStart(2, '0')}`);
           } else if (raw.retry === 'fail') {
-            next.payAttempts = (cur.payAttempts || 1) + 1; changed = true; tx('Payment failed (demo)', 0);
+            next = logged({ ...next, payAttempts: (cur.payAttempts || 1) + 1 }, role, 'Payment declined'); changed = true; ledger(cur, 'Payment failed (demo)', 0);
             notifyUser(user.id, `Payment for ${cur.id} was declined again (simulated). Your time is still held.`);
           }
         } else if (role === 'customer' && __owner === user.id) {
           if (raw.status === 'Cancelled' && cur.status === 'Confirmed') {
-            next.status = 'Cancelled'; next.payment = 'Released'; changed = true;
+            const fee = cancellationFee(cur, cur.policy || currentPolicy, TODAY);
+            const paid = cur.deposit ?? cur.total;
+            next = logged({ ...next, status: 'Cancelled', payment: 'Released', fee }, role, 'Cancelled', fee ? `Late cancellation fee ${fee} SAR` : 'Free cancellation');
+            changed = true;
+            ledger(cur, 'Release (demo)', paid - fee);
+            if (fee) ledger(cur, 'Cancellation fee (demo)', fee);
             notifySalon(cur.salon, `Booking ${cur.id} cancelled; slot released.`);
           } else if (cur.status === 'Confirmed' && raw.status === 'Confirmed' && (raw.date !== cur.date || raw.start !== cur.start)) {
             const cand = { ...cur, date: raw.date, start: raw.start, end: raw.end, delay: 0,
               items: Array.isArray(raw.items) ? raw.items.map((i) => ({ service: i.service, name: services.get(i.service)?.name ?? '', staff: i.staff, start: i.start, end: i.end, price: i.price, resource: i.resource })) : [], total: raw.total };
             const bad = validateBooking(cand, { today: TODAY, services, staff, salons, bookings: allForSalon(), coupons, existing: cur });
-            if (bad) err(bad); else { next = cand; changed = true; notifyUser(user.id, `${cur.id} rescheduled to ${cand.date}.`); notifySalon(cur.salon, `Booking ${cur.id} rescheduled to ${cand.date}.`); }
+            if (bad) err(bad); else { next = logged(cand, role, 'Rescheduled', `${cur.date} ${hhmm(cur.start)} to ${cand.date} ${hhmm(cand.start)}`); changed = true; notifyUser(user.id, `${cur.id} rescheduled to ${cand.date}.`); notifySalon(cur.salon, `Booking ${cur.id} rescheduled to ${cand.date}.`); }
           }
         } else if (role === 'seller' && cur.salon === ownSalon) {
           if (raw.status && raw.status !== cur.status) {
             const pay = SELLER_TRANSITIONS[cur.status]?.[raw.status];
             if (pay === undefined) err('That status change is not allowed.');
             else if (cur.status === 'Confirmed' && raw.status === 'Checked in' && String(raw.checkCode ?? '') !== String(cur.code)) err('Incorrect verification code.');
-            else { next.status = raw.status; if (pay) next.payment = pay; changed = true; notifyUser(__owner, `${cur.id}: ${raw.status}`); }
+            else {
+              next = logged({ ...next, status: raw.status }, role, raw.status); if (pay) next.payment = pay; changed = true;
+              const paid = cur.deposit ?? cur.total;
+              if (raw.status === 'Checked in') ledger(cur, 'Capture (demo)', cur.total);
+              if (raw.status === 'No-show') { const fee = Math.min(paid, (cur.policy || currentPolicy).fee); next.fee = fee; if (cur.payment !== 'Pay at salon (demo)') ledger(cur, 'No-show fee (demo)', fee); }
+              notifyUser(__owner, `${cur.id}: ${raw.status}`); }
           }
           if (isNum(raw.delay) && raw.delay !== cur.delay && raw.delay >= 0 && raw.delay <= 120 && isLive(next)) {
-            next.delay = Math.round(raw.delay); changed = true;
+            next = logged({ ...next, delay: Math.round(raw.delay) }, role, 'Delay', `${Math.round(raw.delay)} min`); changed = true;
             notifyUser(__owner, `${cur.id}: ${next.delay ? `expected delay of ${next.delay} min` : 'back on schedule'}.`);
           }
         }
         if (changed) this.put('bookings', cur.id, next, cur.salon, __owner);
       }
       const ownsBooking = (id) => { const b = current.get(id); return !!b && (role === 'admin' || (role === 'customer' && b.__owner === user.id) || (role === 'seller' && b.salon === ownSalon)); };
-
-      // --- ledger rows (only for bookings in the caller's scope) ---
-      const knownLedger = new Set(this.all('ledger').map((l) => l.id));
-      for (const l of list('ledger')) {
-        if (!l || !/^TX-[A-Z0-9]{3,12}$/.test(l.id) || knownLedger.has(l.id) || !ownsBooking(l.booking) || !isNum(l.amount) || l.amount < 0 || l.amount > 1e6) continue;
-        this.put('ledger', l.id, { id: l.id, booking: l.booking, type: clip(l.type, 40), amount: l.amount, date: TODAY }, current.get(l.booking).salon);
-      }
 
       // --- catalogue: salons / services / staff / coupons ---
       const myCatalog = (o) => role === 'admin' || (role === 'seller' && o.salon === ownSalon);
@@ -297,7 +312,10 @@ export class Store {
       }
       for (const c of list('coupons')) {
         if (!c || !myCatalog(c) || !salons.has(c.salon) || !/^[A-Za-z0-9]{3,16}$/.test(String(c.code)) || !isNum(c.percent) || c.percent < 0 || c.percent > 100) continue;
-        this.put('coupons', String(c.code).toUpperCase(), { code: String(c.code).toUpperCase(), percent: c.percent, active: !!c.active, salon: c.salon }, c.salon);
+        const code = String(c.code).toUpperCase();
+        // Keyed by salon and code, so two salons can use the same code without overwriting each other.
+        const old = coupons.find((x) => x.salon === c.salon && x.code === code);
+        this.put('coupons', old ? old.__id : `${c.salon}:${code}`, { code, percent: c.percent, active: !!c.active, salon: c.salon }, c.salon);
       }
       for (const s of list('salons')) {
         const old = salons.get(s?.id);

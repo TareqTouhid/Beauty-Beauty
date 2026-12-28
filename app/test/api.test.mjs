@@ -106,7 +106,6 @@ test('registration creates a customer with an empty history', async () => {
   assert.equal(st.state.bookings.filter((b) => b.owner === 'demo').length, 0);
   assert.equal(st.state.profile.name, 'New Person');
 });
-test.after(() => server.close());
 
 test('declined payment keeps the booking (held, blocks the slot); retry success confirms it and notifies the salon', async () => {
   const c = await login('customer@beautybeauty.test'); const S = await c.get();
@@ -176,3 +175,37 @@ test('images are negotiated by Accept, cached for a year, and unknown ones 404',
   assert.equal((await get('/img/salon-999')).status, 404);
   assert.notEqual((await get('/img/..%2Fserver-800')).status, 200);
 });
+
+test('server applies the coupon code, keeps history and policy, and writes the money records itself', async () => {
+  const c = await login('customer@beautybeauty.test'); const S = await c.get();
+  // A discount without a valid code is refused.
+  const cheap = newBooking(S, { date: '2027-02-02', total: 108 });
+  let r = await c.put({ ...S, bookings: [cheap, ...S.bookings] });
+  assert.ok(r.json.errors.some((e) => /Total does not match/.test(e)));
+  const b = newBooking(S, { date: '2027-02-02', total: 108, coupon: 'GLOW10', history: [{ type: 'forged' }] });
+  r = await c.put({ ...S, bookings: [b, ...S.bookings], ledger: [{ id: 'TX-FAKE1', booking: b.id, type: 'Refund', amount: 999 }, ...S.ledger] });
+  assert.deepEqual(r.json.errors, []);
+  let mine = r.json.state.bookings.find((x) => x.id === b.id);
+  assert.deepEqual(mine.promo, { code: 'GLOW10', percent: 10, funder: 'salon' });
+  assert.equal(mine.policy.cancelHours, 24);
+  assert.deepEqual(mine.history.map((e) => e.type), ['Booked']);
+  assert.ok(!r.json.state.ledger.some((l) => l.id === 'TX-FAKE1'));
+  // Outside the window: free cancellation, full release.
+  r = await c.put({ ...r.json.state, bookings: r.json.state.bookings.map((x) => (x.id === b.id ? { ...x, status: 'Cancelled' } : x)) });
+  mine = r.json.state.bookings.find((x) => x.id === b.id);
+  assert.equal(mine.fee, 0);
+  assert.ok(r.json.state.ledger.some((l) => l.booking === b.id && /Release/.test(l.type) && l.amount === 108));
+  assert.deepEqual(mine.history.map((e) => e.type), ['Booked', 'Cancelled']);
+});
+test('a late cancellation keeps the fee agreed at booking time', async () => {
+  const c = await login('customer@beautybeauty.test'); const S = await c.get();
+  const times = { start: hm(16), end: hm(16, 45) };
+  const b = newBooking(S, { date: '2027-01-24', ...times, items: [{ service: 'h1-s1', name: 'Hair styling', staff: 's1a', ...times, price: 120, resource: 'Hair' }] });
+  let r = await c.put({ ...S, bookings: [b, ...S.bookings] });
+  assert.deepEqual(r.json.errors, []);
+  r = await c.put({ ...r.json.state, bookings: r.json.state.bookings.map((x) => (x.id === b.id ? { ...x, status: 'Cancelled' } : x)) });
+  assert.equal(r.json.state.bookings.find((x) => x.id === b.id).fee, 20);
+  assert.ok(r.json.state.ledger.some((l) => l.booking === b.id && /Cancellation fee/.test(l.type) && l.amount === 20));
+  assert.ok(r.json.state.ledger.some((l) => l.booking === b.id && /Release/.test(l.type) && l.amount === 100));
+});
+test.after(() => server.close());

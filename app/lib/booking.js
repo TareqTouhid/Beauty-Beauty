@@ -3,6 +3,7 @@
 // instead of searching for one, so the client can never be trusted on
 // availability or price.
 
+export const BUFFER_MIN = 10;
 export const LIVE_STATUSES_EXCLUDED = ['Cancelled', 'No-show', 'Completed'];
 export const isLive = (b) => !LIVE_STATUSES_EXCLUDED.includes(b.status);
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -36,7 +37,7 @@ export function validateBooking(b, ctx) {
     if (it.start < st.start || it.end > st.end) return 'Outside the professional\'s working hours.';
     if (it.start < st.breakEnd && it.end > st.breakStart) return 'The professional is on a break at this time.';
     if (it.resource !== svc.resource) return 'Resource mismatch.';
-    if (prev && it.start < prev.end) return 'Services overlap.';
+    if (prev && it.start < prev.end + BUFFER_MIN) return 'Services need a 10 minute gap between them.';
     // Price integrity: new bookings pay list price; reschedules keep the price originally agreed.
     const expected = existing ? (existing.items[idx]?.price ?? svc.price) : svc.price;
     if (it.price !== expected) return 'Price mismatch.';
@@ -48,9 +49,14 @@ export function validateBooking(b, ctx) {
   if (existing) {
     if (b.total !== existing.total) return 'Total cannot change when rescheduling.';
   } else {
-    const best = Math.max(0, ...coupons.filter((c) => c.active && c.salon === b.salon).map((c) => c.percent));
-    const min = Math.round(sum * (1 - best / 100) * 100) / 100 - 0.01;
-    if (!num(b.total) || b.total < min || b.total > sum + 0.01) return 'Total does not match the selected services.';
+    let percent = 0;
+    if (b.coupon) {
+      const c = coupons.find((x) => x.active && x.salon === b.salon && x.code === b.coupon);
+      if (!c) return 'That coupon is not valid for this salon.';
+      percent = c.percent;
+    }
+    const due = Math.round((sum - Math.round(sum * percent) / 100) * 100) / 100;
+    if (!num(b.total) || Math.abs(b.total - due) > 0.01) return 'Total does not match the selected services.';
   }
 
   // Conflicts with other live bookings in the same salon on that date.
@@ -74,3 +80,9 @@ export const SELLER_TRANSITIONS = {
   'Checked in': { 'In service': null },
   'In service': { Completed: null },
 };
+
+/** Fee kept when a booking is cancelled inside the window agreed at booking time. */
+export function cancellationFee(booking, policy, today) {
+  const hoursUntil = (Date.parse(booking.date + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 36e5 + booking.start / 60;
+  return hoursUntil < policy.cancelHours ? Math.min(booking.deposit ?? booking.total, policy.fee) : 0;
+}
