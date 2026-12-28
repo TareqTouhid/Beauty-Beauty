@@ -259,4 +259,55 @@ test('categories are central: services must use one the admin manages', async ()
   S = await s.get();
   assert.deepEqual((await s.put({ ...S, services: [...S.services, svc] })).json.errors, []);
 });
+
+test('request-to-book, salon move and salon cancel need the salon and a reason', async () => {
+  const s = await login('salon@beautybeauty.test'); let S = await s.get();
+  await s.put({ ...S, salons: S.salons.map((x) => (x.id === 's1' ? { ...x, confirmMode: 'request' } : x)) });
+  const c = await login('customer@beautybeauty.test'); const C = await c.get();
+  const b = newBooking(C, { date: '2027-02-09' });
+  let r = await c.put({ ...C, bookings: [b, ...C.bookings] });
+  assert.equal(r.json.state.bookings.find((x) => x.id === b.id).status, 'Requested');
+  S = await s.get();
+  const set = async (patch) => { const x = await s.put({ ...S, bookings: S.bookings.map((v) => (v.id === b.id ? { ...v, ...patch } : v)) }); S = x.json.state; return x.json.errors; };
+  assert.ok((await set({ status: 'Declined' })).some((e) => /reason/.test(e)));
+  assert.deepEqual(await set({ status: 'Confirmed' }), []);
+  assert.ok((await set({ date: '2027-02-10' })).some((e) => /reason/.test(e)));
+  assert.deepEqual(await set({ date: '2027-02-10', reason: 'Stylist away' }), []);
+  assert.equal(S.bookings.find((x) => x.id === b.id).salonMoved, true);
+  assert.deepEqual(await set({ status: 'Cancelled', reason: 'Closed for repairs' }), []);
+  assert.ok((await c.get()).notifs.some((n) => /cancelled by the salon/.test(n.text)));
+  await s.put({ ...S, salons: S.salons.map((x) => (x.id === 's1' ? { ...x, confirmMode: 'instant' } : x)) });
+});
+test('opening hours are enforced and a deposit booking cannot close with money owing', async () => {
+  const s = await login('salon@beautybeauty.test'); let S = await s.get();
+  const salon = (patch) => s.put({ ...S, salons: S.salons.map((x) => (x.id === 's1' ? { ...x, ...patch } : x)) });
+  S = (await salon({ openTime: 600, closeTime: 1200, closedDays: [5] })).json.state;
+  const c = await login('customer@beautybeauty.test'); let C = await c.get();
+  const early = newBooking(C, { date: '2027-02-12' });
+  assert.ok((await c.put({ ...C, bookings: [early, ...C.bookings] })).json.errors.some((e) => /closed/.test(e)));
+  const b = newBooking(C, { date: '2027-02-15', deposit: 20, payment: 'Deposit authorized' });
+  let r = await c.put({ ...C, bookings: [b, ...C.bookings] }); assert.deepEqual(r.json.errors, []);
+  const code = r.json.state.bookings.find((x) => x.id === b.id).code;
+  S = await s.get();
+  const set = async (patch) => { const x = await s.put({ ...S, bookings: S.bookings.map((v) => (v.id === b.id ? { ...v, ...patch } : v)) }); S = x.json.state; return x.json.errors; };
+  assert.deepEqual(await set({ status: 'Checked in', checkCode: code }), []);
+  assert.deepEqual(await set({ status: 'In service' }), []);
+  assert.ok((await set({ status: 'Completed' })).some((e) => /outstanding/.test(e)));
+  assert.deepEqual(await set({ status: 'Completed', collect: true }), []);
+  assert.ok(S.ledger.some((l) => l.booking === b.id && /Collected/.test(l.type) && l.amount === b.total - 20));
+  S = (await salon({ closedDays: [] })).json.state;
+});
+test('optional notices can be switched off; booking notices cannot', async () => {
+  const c = await login('customer@beautybeauty.test'); let C = await c.get();
+  await c.put({ ...C, favorites: ['s1'], profile: { ...C.profile, prefs: { offers: false, reviews: false } } });
+  const s = await login('salon@beautybeauty.test'); const S = await s.get();
+  await s.put({ ...S, coupons: [...S.coupons, { code: 'QUIET5', percent: 5, active: true, salon: 's1' }] });
+  C = await c.get();
+  assert.ok(!C.notifs.some((n) => /QUIET5/.test(n.text)));
+  assert.equal(C.profile.prefs.offers, false);
+  const a = await login('admin@beautybeauty.test'); const A = await a.get();
+  const r = await a.put({ ...A, settings: { ...A.settings, currency: 'AED', region: 'UAE' } });
+  assert.equal(r.json.state.settings.currency, 'AED');
+  await a.put({ ...r.json.state, settings: { ...A.settings, currency: 'SAR' } });
+});
 test.after(() => server.close());
