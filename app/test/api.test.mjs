@@ -700,3 +700,47 @@ test('a no-show can only be recorded after the grace period', async () => {
     assert.equal(mine().status, 'No-show');
   } finally { delete process.env.BB_NOW_MIN; }
 });
+
+test('the salon can change services or professional on a confirmed booking without overcharging the hold', async () => {
+  const { b, errors } = await book('2027-04-19', [hm(10)]);
+  assert.deepEqual(errors, []);
+  const s = await salonSession();
+  const mine = () => s.state().bookings.find((x) => x.id === b.id);
+  assert.ok((await s.set(b.id, { change: { services: ['h2-s1'], reason: '' } })).some((e) => /reason/.test(e)));
+  assert.ok((await s.set(b.id, { change: { services: ['h1-s1a'], reason: 'x' } })).some((e) => /main service/.test(e)));
+  assert.ok((await s.set(b.id, { change: { services: ['h1-s2'], reason: 'x' } })).some((e) => /unavailable/.test(e)), "another salon's service");
+
+  assert.deepEqual(await s.set(b.id, { change: { services: ['h1-s1', 'n1-s1'], reason: 'Added a manicure' } }), []);
+  assert.deepEqual(mine().items.map((i) => [i.service, i.price]), [['h1-s1', 120], ['n1-s1', 80]]);
+  assert.equal(mine().total, 200);
+  assert.equal(mine().deposit, 120, 'the extra is collected at the salon, not added to the hold');
+  assert.equal(mine().items[1].start, hm(10, 55));
+
+  assert.deepEqual(await s.set(b.id, { change: { services: ['n1-s1'], staff: 's1c', reason: 'Manicure only' } }), []);
+  assert.equal(mine().total, 80);
+  assert.equal(mine().deposit, 80);
+  assert.equal(mine().items[0].staff, 's1c');
+  assert.ok(store.all('ledger').some((l) => l.booking === b.id && l.type === 'Release (demo)' && l.amount === 40));
+  assert.match(mine().history.at(-1).detail, /Hair styling \+ Signature manicure \(200 SAR\) to Signature manicure \(80 SAR\): Manicure only/);
+  const c = await login(['customer', 'beautybeauty.test'].join('@')); const C = await c.get();
+  assert.ok(C.notifs.some((n) => n.text.includes(`${b.id} was changed by the salon`) && /free of charge/.test(n.text)));
+});
+
+test('a package needs a professional with every skill, and only booking staff see contact details', async () => {
+  const s = await salonSession();
+  const service = { id: 'h1-pack', salon: 's1', name: 'Style and manicure', category: 'Hair', duration: 75, price: 180, active: true, resource: 'Hair' };
+  assert.ok((await s.put({ services: [...s.state().services, { ...service, includes: ['h1-s1'] }] })).some((e) => /at least two/.test(e)));
+  assert.deepEqual(await s.put({ services: [...s.state().services, { ...service, includes: ['h1-s1', 'n1-s1'] }] }), []);
+  const slots = async () => (await (await fetch(`${base}/api/slots?salon=s1&date=2027-04-20&services=h1-pack&staff=s1a`, { headers: { cookie: s.cookie } })).json()).slots;
+  assert.equal((await slots()).length, 0, 'hair skills alone are not enough');
+  await s.put({ staff: s.state().staff.map((x) => (x.id === 's1a' ? { ...x, skills: ['Hair', 'Makeup', 'Nails'] } : x)) });
+  assert.ok((await slots()).length > 0);
+  await s.put({ staff: s.state().staff.map((x) => (x.id === 's1a' ? { ...x, skills: ['Hair', 'Makeup'] } : x)) });
+
+  const { b } = await book('2027-04-21', [hm(10)], { note: 'Sensitive scalp' });
+  const open = async (cookie) => (await (await fetch(base + '/api/access', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify({ kind: 'booking', id: b.id }) })).json()).record;
+  const record = await open(s.cookie);
+  assert.equal(record.note, 'Sensitive scalp');
+  assert.ok(record.contact.includes('@'));
+  assert.equal((await open((await login(['admin', 'beautybeauty.test'].join('@'))).cookie)).contact, undefined);
+});

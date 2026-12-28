@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { validateBooking, listSlots, isLive, cancellationFee, SELLER_TRANSITIONS, scheduleIssue, noShowOpen, LATE_GRACE_MIN } from './booking.js';
+import { validateBooking, listSlots, isLive, cancellationFee, SELLER_TRANSITIONS, scheduleIssue, noShowOpen, LATE_GRACE_MIN, planChange } from './booking.js';
 
 import { DEFAULT_CATEGORIES, VERIFICATION, LISTING, salonStatus, caseStatus, canMoveCase, REFUND_NEXT, PAYOUT_NEXT, collected, salonBalance, ADMIN_ROLES, MEMBER_ROLES } from './governance.js';
 
@@ -166,8 +166,14 @@ export class Store {
     if (kind === 'client') { const { note = '', noteHistory = [] } = this.getKv(`client:${user.salon}:${id}`, {}); return { note, noteHistory }; }
     if (kind === 'account') return { email: this.accounts([]).find((a) => a.id === id).email };
     if (kind === 'case') return { detail: this.all('issues').find((i) => i.id === id).detail || '' };
-    const { note, guest } = this.all('bookings').find((b) => b.id === id);
-    return { note: note || '', guest: guest || '' };
+    const { note, guest, __owner } = this.all('bookings').find((b) => b.id === id);
+    const record = { note: note || '', guest: guest || '' };
+    // Contact details go only to salon staff who run the booking.
+    if (user.role === 'seller' && __owner && MEMBER_ROLES[user.memberRole || 'owner'].includes('bookings')) {
+      const u = this.q('SELECT email, phone FROM users WHERE id=?').get(__owner);
+      record.contact = [u?.phone, u?.email].filter(Boolean).join(' · ');
+    }
+    return record;
   }
   /** Records that a salon or admin user opened a record with personal data. False when they cannot see it. */
   recordAccess(user, kind, id) {
@@ -598,6 +604,27 @@ export class Store {
               if (online) ledger(cur, 'Release (demo)', cur.deposit ?? cur.total);
               notifyUser(__owner, `${cur.id} was cancelled by the salon: ${reason}. Nothing is charged.`);
             }
+          } else if (raw.change && cur.status === 'Confirmed') {
+            const why = clip(raw.change.reason, 300).trim();
+            const plan = planChange({ today: TODAY, services, staff, salons, bookings: allForSalon(), coupons, buffer: settings.bufferMin, maxDays: settings.maxDays }, cur, raw.change.services, raw.change.staff || 'any');
+            if (!why) err('Give a reason for changing the appointment.');
+            else if (cur.date < TODAY) err('A past appointment cannot be changed.');
+            else if (plan.error) err(plan.error);
+            else {
+              // A discount agreed at booking applies to the new list too.
+              const was = cur.items.reduce((n, i) => n + i.price, 0);
+              const total = round2(plan.sum * (was ? cur.total / was : 1));
+              const names = (items) => items.map((i) => i.name).join(' + ');
+              const changedTo = { ...cur, items: plan.items, end: plan.end, total, salonMoved: true };
+              if (online) {
+                // Never more than the customer authorised: anything extra is collected at the salon.
+                const authorised = cur.deposit ?? cur.total;
+                changedTo.deposit = Math.min(authorised, total);
+                if (authorised > total) ledger(cur, 'Release (demo)', round2(authorised - total));
+              }
+              next = logged(changedTo, role, 'Appointment changed', `${names(cur.items)} (${cur.total} SAR) to ${names(plan.items)} (${total} SAR): ${why}`); changed = true;
+              notifyUser(__owner, `${cur.id} was changed by the salon: ${names(plan.items)}, ${total} SAR. ${why}. You can cancel free of charge.`);
+            }
           } else if (cur.status === 'Confirmed' && (!raw.status || raw.status === 'Confirmed') && ((raw.date && raw.date !== cur.date) || (isNum(raw.start) && raw.start !== cur.start))) {
             const shift = raw.start - cur.start;
             const cand = { ...cur, date: raw.date, start: raw.start, end: cur.end + shift, delay: 0, items: cur.items.map((i) => ({ ...i, start: i.start + shift, end: i.end + shift })) };
@@ -675,6 +702,13 @@ export class Store {
           const nested = !main || main.id === n.id || main.salon !== n.salon || main.variantOf || main.addonFor || [...services.values()].some((x) => x.variantOf === n.id || x.addonFor === n.id);
           if (nested) { err('A variant or add-on must belong to one of your main services.'); continue; }
           n[link] = main.id; n.category = main.category; n.resource = main.resource;
+        }
+        // A package is a service of its own that names what it contains; its professional needs every skill involved.
+        const inside = [...new Set(Array.isArray(s.includes) ? s.includes : old?.includes || [])];
+        if (inside.length) {
+          const parts = inside.map((id) => services.get(id));
+          if (link || parts.length < 2 || parts.some((p) => !p || p.salon !== n.salon || p.id === n.id || p.includes || p.addonFor)) { err('A package holds at least two of your own services.'); continue; }
+          n.includes = inside; n.needs = [...new Set(parts.map((p) => p.category))];
         }
         if (old && JSON.stringify(this.strip(old)) === JSON.stringify(n)) continue;
         this.put('services', n.id, n, n.salon);

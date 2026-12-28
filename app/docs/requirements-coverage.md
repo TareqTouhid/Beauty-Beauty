@@ -5,7 +5,7 @@ One row per requirement area. The document's scenario bullets sit under these ar
 Area IDs (CA-, SA-, AD-, AC-, EL-) follow the document's headings. BB-, AI- and EVAL- IDs are the document's own.
 
 The root GitHub Pages demo is generated from this app (`npm run build:pages`); it has no sign-in or real server. Payments are simulated and nothing here was tested against real providers.
-Last verified with `npm test` (53 tests), which runs the 309 AI evaluation cases (300 original, 9 booking states). Existing rows are not each backed by a dedicated test.
+Last verified with `npm test` (55 tests), which runs the 309 AI evaluation cases (300 original, 9 booking states). Existing rows are not each backed by a dedicated test.
 
 ## Summary
 
@@ -13,12 +13,12 @@ Last verified with `npm test` (53 tests), which runs the 309 AI evaluation cases
 |---|---|---|---|---|
 | Non-negotiable product rules (priority P0) | 19 | 1 | 0 | 20 |
 | Customer app | 34 | 15 | 4 | 53 |
-| Salon app | 41 | 24 | 4 | 69 |
+| Salon app | 44 | 21 | 4 | 69 |
 | Admin dashboard | 26 | 41 | 8 | 75 |
 | AI Concierge | 18 | 27 | 1 | 46 |
 | AI Evaluation Lab | 13 | 28 | 1 | 42 |
 | AI acceptance rules | 23 | 6 | 1 | 30 |
-| **All** | 174 | 142 | 19 | 335 |
+| **All** | 177 | 139 | 19 | 335 |
 
 ## Deferred
 
@@ -140,11 +140,11 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | SA-C3 | Time and duration | Existing |  |
 | SA-C4 | Staff availability | Existing |  |
 | SA-C5 | Scheduling conflicts | Existing | Bookings that no longer fit hours, leave, blocks or assigned services are flagged and the salon is told (T52) |
-| SA-C6 | Appointment changes | Partial | Delay only |
+| SA-C6 | Appointment changes | Existing | Services and professional can change on a confirmed booking, with a reason, free cancellation and a hold that never grows (T54) |
 | SA-C7 | Slot configuration | Existing | Start times every 15, 30 or 60 minutes |
 | SA-D1 | Receive booking requests | Existing | Requested status holds the slot |
 | SA-D2 | Confirm or decline | Existing | Confirm, or decline with a reason |
-| SA-D3 | Customer and service details | Partial | Name and services; no note shown to salon, no contact |
+| SA-D3 | Customer and service details | Existing | Salon booking staff see the customer note and contact; each view is logged (T55) |
 | SA-D4 | Time and payment information | Existing |  |
 | SA-D5 | Salon reschedule | Existing | With a reason; customer told and may cancel free |
 | SA-D6 | Salon cancel | Existing | With a reason; full release |
@@ -174,7 +174,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | SA-G5 | Categories | Partial | Fixed list |
 | SA-G6 | Enable or disable | Existing | Archive |
 | SA-G7 | Services and professionals | Existing | Service level assignment wins over category skills (T52) |
-| SA-G8 | Variants, add-ons, packages, promotions, rules | Partial | Percent coupons only |
+| SA-G8 | Variants, add-ons, packages, promotions, rules | Existing | Options, add-ons, packages and percent coupons (T49, T55) |
 | SA-H1 | Customer information | Existing | Customers screen |
 | SA-H2 | Customer history | Existing | Visits, spend, no-shows and past bookings |
 | SA-H3 | Booking details | Existing |  |
@@ -411,8 +411,8 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 
 | Blocker | Areas |
 |---|---|
-| Code | 86 |
-| Data model | 9 |
+| Code | 84 |
+| Data model | 8 |
 | External provider | 13 |
 | Product decision | 26 |
 | Security | 8 |
@@ -442,15 +442,12 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | SA-A7 | Works, with a gap | Data model | T23 | Add holidays and per-day hours. |
 | SA-B5 | Works, with a gap | Code | No test | Add date ranges, staff utilisation and repeat rate. |
 | SA-C2 | Works, with a gap | Code | T52 | Add drag and drop to the day view. |
-| SA-C6 | Works, with a gap | Code | T22 | Allow changing services or professional on an existing booking. |
-| SA-D3 | Works, with a gap | Code | T26 | Show the customer's booking note and contact to the salon. |
 | SA-E5 | Works, with a gap | Code | T28 | Capture a phone number and allow "start now" walk-ins. |
 | SA-F2 | Works, with a gap | Data model | No test | Add profile fields: contact, bio, languages. |
 | SA-F3 | Works, with a gap | Code | T37, T38 | Limit professionals to their own schedule and let owners edit a role without removing the person. |
 | SA-F7 | Works, with a gap | Code | No test | Show each team member their own sign-in activity and allow changing a role. |
 | SA-G3 | Works, with a gap | Data model | T33 | Add price ranges or starting-from prices. |
 | SA-G5 | Works, with a gap | Code | T21 | Add category rename and merge (with AD-H2). |
-| SA-G8 | Works, with a gap | Data model | T16 | Add packages and add-ons to the service model. |
 | SA-H5 | Works, with a gap | Code | T26 | Add saved segments over tags and visit history. |
 | SA-H6 | Simulated | External provider | T28 | Messages stay in the app. Email or SMS needs a provider. |
 | SA-I1 | Works, with a gap | Code | No test | Add salon replies to reviews. |
@@ -608,3 +605,5 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 - T49 (`app/test/customer.test.mjs`): a customer can say they have arrived or are late, only for their own appointment today
 - T52: blocked time, days off, leave and assigned services close times, and clashes are flagged
 - T53: a no-show can only be recorded after the grace period
+- T54: the salon can change services or professional on a confirmed booking without overcharging the hold
+- T55: a package needs a professional with every skill, and only booking staff see contact details
