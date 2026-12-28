@@ -2,7 +2,7 @@
 import { createServer } from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { Store, checkPassword } from './lib/store.js';
+import { Store, checkPassword, sha } from './lib/store.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const DB_FILE = process.env.BB_DB || fileURLToPath(new URL('./data/beauty.db', import.meta.url));
@@ -135,6 +135,16 @@ export const server = createServer(async (req, res) => {
       if (user.role !== 'admin') return send(res, 403, { error: 'Admins only.' });
       let r;
       try { r = store.createAdminAccount(user, await body(req, 10_000)); } catch (e) { if (e.status) throw e; return send(res, 400, { error: e.message }); }
+      return send(res, 200, { ok: true, ...r });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/context') {
+      const ok = store.setContext(user.id, sha(cookie(req, cname(url))), await body(req, 1_000));
+      return ok ? send(res, 200, { ok: true }) : send(res, 403, { error: 'You do not have that role.' });
+    }
+    if (req.method === 'POST' && url.pathname.startsWith('/api/business/')) {
+      let r;
+      try { r = store.businessAction(user, url.pathname.slice('/api/business/'.length), await body(req, 10_000)); } catch (e) { if (e.status) throw e; return send(res, 400, { error: e.message }); }
+      broadcast('');
       return send(res, 200, { ok: true, ...r });
     }
     if (req.method === 'POST' && url.pathname === '/api/access') {

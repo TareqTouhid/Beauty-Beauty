@@ -260,10 +260,14 @@ const waitlist = Array.from({ length: 10 }, (_, i) => {
 const evalRuns = Array.from({ length: 6 }, (_, i) => ({ variant: i % 2 ? 'baseline' : 'candidate', passed: i !== 3, summary: { cases: 24, passed: i !== 3 ? 24 : 21, regressions: i !== 3 ? 0 : 3 }, created_at: new Date(now - (6 - i) * 864e5).toISOString() }));
 
 // ---------- write ----------
-const salonRows = salons.map((s) => ({ id: s.id, name: s.name, city: s.city, area: s.area, description: s.description, photo: s.photo, rating: 0, approved: s.approved }));
-let sql = `TRUNCATE users, sessions, salons, services, staff, bookings, booking_items, ledger, reviews, coupons, favorites, notifications, issues, waitlist, settings, eval_runs RESTART IDENTITY CASCADE;\n`;
-sql += insert('salons', ['id', 'name', 'city', 'area', 'description', 'photo', 'rating', 'approved'], salonRows);
+const businessRows = salons.map((s) => ({ id: `biz-${s.id}`, name: s.name }));
+const memberships = salons.map((s) => ({ business_id: `biz-${s.id}`, user_id: `u-${s.id}`, role: 'owner' }));
+const salonRows = salons.map((s) => ({ business_id: `biz-${s.id}`, id: s.id, name: s.name, city: s.city, area: s.area, description: s.description, photo: s.photo, rating: 0, approved: s.approved }));
+let sql = `TRUNCATE users, sessions, salons, services, staff, bookings, booking_items, ledger, reviews, coupons, favorites, notifications, issues, waitlist, settings, eval_runs, businesses, memberships RESTART IDENTITY CASCADE;\n`;
+sql += insert('businesses', ['id', 'name'], businessRows);
+sql += insert('salons', ['id', 'business_id', 'name', 'city', 'area', 'description', 'photo', 'rating', 'approved'], salonRows);
 sql += insert('users', ['id', 'email', 'name', 'phone', 'pw', 'role', 'salon_id'], users);
+sql += insert('memberships', ['business_id', 'user_id', 'role'], memberships);
 sql += insert('services', ['id', 'salon_id', 'name', 'category', 'duration', 'price', 'photo', 'resource', 'active'], services);
 sql += insert('staff', ['id', 'salon_id', 'name', 'photo', 'skills', 'shift_start', 'shift_end', 'break_start', 'break_end', 'active'], staff);
 sql += insert('bookings', ['id', 'salon_id', 'customer_id', 'customer', 'date', 'start_min', 'end_min', 'total', 'deposit', 'status', 'payment', 'checkin_code', 'delay_min', 'held_until', 'extra', 'created_at'], bookings);

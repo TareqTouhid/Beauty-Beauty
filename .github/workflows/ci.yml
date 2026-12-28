@@ -56,6 +56,8 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -qtA -c "
           DO \$\$ BEGIN
             ASSERT (SELECT count(*) FROM salons) = 12, 'salons';
+            ASSERT (SELECT count(*) FROM salons WHERE business_id IS NULL) = 0, 'every branch has a business';
+            ASSERT (SELECT count(*) FROM memberships WHERE role = 'owner') = 12, 'owners';
             ASSERT (SELECT count(*) FROM bookings) = 400, 'bookings';
             ASSERT (SELECT count(*) FROM reviews) = 250, 'reviews';
             ASSERT (SELECT count(DISTINCT status) FROM bookings) = 6, 'every status present';

@@ -57,6 +57,7 @@ const SQL = {
   'SELECT v FROM kv WHERE k=?': (t, k) => (Object.hasOwn(t.kv, k) ? [{ v: t.kv[k] }] : []),
   'INSERT INTO kv VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v': (t, k, v) => { t.kv[k] = v; },
   "SELECT id,name,email,created FROM users WHERE role='customer'": (t) => userRows(t).filter((u) => u.role === 'customer'),
+  "SELECT id,salon FROM users WHERE role='seller'": (t) => userRows(t).filter((u) => u.role === 'seller'),
   "SELECT id FROM users WHERE role='customer'": (t) => userRows(t).filter((u) => u.role === 'customer'),
   'SELECT * FROM users WHERE email=?': (t, email) => userRows(t).filter((u) => u.email === email),
   'SELECT * FROM users WHERE id=?': (t, id) => (Object.hasOwn(t.users, id) ? [t.users[id]] : []),
