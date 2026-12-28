@@ -10,14 +10,14 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 
 | Section | Existing | Partial | Missing | Total |
 |---|---|---|---|---|
-| Non-negotiable product rules (priority P0) | 5 | 8 | 7 | 20 |
-| Customer app | 18 | 23 | 12 | 53 |
+| Non-negotiable product rules (priority P0) | 10 | 6 | 4 | 20 |
+| Customer app | 18 | 24 | 11 | 53 |
 | Salon app | 18 | 24 | 27 | 69 |
-| Admin dashboard | 5 | 21 | 49 | 75 |
+| Admin dashboard | 13 | 22 | 40 | 75 |
 | AI Concierge | 9 | 10 | 27 | 46 |
 | AI Evaluation Lab | 10 | 14 | 18 | 42 |
 | AI acceptance rules | 14 | 5 | 11 | 30 |
-| **All** | 79 | 105 | 151 | 335 |
+| **All** | 92 | 105 | 138 | 335 |
 
 ## Non-negotiable product rules (priority P0)
 
@@ -25,24 +25,24 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 |---|---|---|---|
 | BB-001 | One account, several product roles | Missing | `users.role` holds one value per account |
 | BB-002 | Business and branch are separate | Missing | Only `salons`; no business or branch entity |
-| BB-003 | Verification and listing status are separate | Missing | One `approved` flag does both |
-| BB-004 | Central marketplace taxonomy | Partial | Five categories hard-coded in the client; Admin cannot manage them |
-| BB-005 | Salon services map to categories | Partial | Services carry a category, but the server accepts any string |
+| BB-003 | Verification and listing status are separate | Existing | Separate verification and listing statuses |
+| BB-004 | Central marketplace taxonomy | Existing | Admin manages the category list used by all three apps |
+| BB-005 | Salon services map to categories | Existing | Server rejects categories outside the list |
 | BB-006 | Availability calculated centrally | Partial | Server validates bookings; slot search runs in the browser and the 10 minute buffer is client only |
 | BB-007 | Booking and payment states independent | Partial | Separate fields, but check-in forces `Captured` |
 | BB-008 | Service-level records for multi-service bookings | Partial | Items hold time, staff and price; no per-item status |
 | BB-009 | Rescheduling is a recorded event | Existing | Server records each reschedule in booking history |
 | BB-010 | Prices and policies snapshotted | Existing | Item prices, coupon and cancel/fee/commission policy are stored on the booking |
 | BB-011 | Reviews tied to eligible completed visits | Existing | Server: own booking, completed, one review each |
-| BB-012 | Refunds and payouts are separate processes | Missing | No refund records; payouts are lost on reload |
+| BB-012 | Refunds and payouts are separate processes | Existing | Refund and payout records with separate steps |
 | BB-013 | Promotions record funding source | Existing | Booking stores the coupon and its funder (salon; no platform coupons yet) |
-| BB-014 | Admin interventions need permission and audit | Partial | Role check only; one admin role, no audit log |
+| BB-014 | Admin interventions need permission and audit | Partial | Admin actions are audited; still a single admin role |
 | BB-015 | AI follows the same booking and payment rules | Existing | Concierge is read-only and hands off to the normal checkout |
 | BB-016 | Preferences never mute security messages | Missing | No notification preferences yet |
 | BB-017 | History is not silently deleted | Partial | Booking history is kept; catalogue edits still have none |
-| BB-018 | Support cases have their own lifecycle | Missing | Tickets are only Open or Resolved |
+| BB-018 | Support cases have their own lifecycle | Existing | New to Closed lifecycle with history and replies |
 | BB-019 | Regional policies and currencies configurable | Missing | SAR and one region are hard-coded |
-| BB-020 | Sensitive access limited and logged | Partial | Role-scoped state and hidden check-in code; no access log |
+| BB-020 | Sensitive access limited and logged | Partial | Role-scoped data, admin sign-ins and actions logged; record views are not logged |
 
 ## Customer app
 
@@ -90,7 +90,7 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | CA-F1 | Upcoming and past list | Partial | One list, not grouped |
 | CA-F2 | Appointment details | Existing | Status, payment, timeline, code |
 | CA-F3 | Cancel | Partial | Window and fee enforced by the server; no cancel reason |
-| CA-F4 | Reschedule | Partial | Customer can move; no history and no salon-proposed times |
+| CA-F4 | Reschedule | Partial | Customer can move and history is kept; no salon-proposed times |
 | CA-F5 | Track progress | Existing | Live timeline and delays |
 | CA-F6 | Check in | Partial | 4-digit code; no self check-in or late handling |
 | CA-F7 | Pay outstanding amounts | Missing | No balance payment |
@@ -99,8 +99,8 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | CA-G1 | Notifications | Partial | In-app centre; no channels or preferences |
 | CA-G2 | Manage saved salons | Existing | Saved tab |
 | CA-G3 | AI Concierge | Partial | Deterministic search and policy answers |
-| CA-G4 | Refunds and disputes | Missing | No customer view |
-| CA-G5 | Help and support | Partial | Report an issue and see status; no thread |
+| CA-G4 | Refunds and disputes | Partial | Refund request and status; no card disputes (no gateway) |
+| CA-G5 | Help and support | Partial | Cases with status and replies |
 
 ## Salon app
 
@@ -123,7 +123,7 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | SA-C2 | Manage daily schedule | Partial | No block time or drag and drop |
 | SA-C3 | Time and duration | Existing |  |
 | SA-C4 | Staff availability | Existing |  |
-| SA-C5 | Scheduling conflicts | Partial | Prevented on booking; not flagged after shift changes or suspension |
+| SA-C5 | Scheduling conflicts | Partial | Customers are told on suspension; shift changes not flagged |
 | SA-C6 | Appointment changes | Partial | Delay only |
 | SA-C7 | Slot configuration | Missing | Fixed 15 minute grid |
 | SA-D1 | Receive booking requests | Missing |  |
@@ -186,8 +186,8 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | AD-A4 | Operational issues | Partial | Verification, tickets, eval |
 | AD-B1 | Registered salons | Existing | Searchable list |
 | AD-B2 | Applications | Partial | Approve only |
-| AD-B3 | Verification | Missing | No checklist or decisions |
-| AD-B4 | Salon and branch status | Partial | Approve or suspend; existing bookings untouched |
+| AD-B3 | Verification | Partial | Statuses and reasons; no document checklist |
+| AD-B4 | Salon and branch status | Existing | Listing status with reason; affected customers told |
 | AD-B5 | Review profiles and catalogues | Partial | Catalogue table |
 | AD-B6 | Branches | Missing |  |
 | AD-B7 | Salon complaints | Missing |  |
@@ -213,16 +213,16 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | AD-F2 | Payment records | Partial |  |
 | AD-F3 | Salon earnings | Existing |  |
 | AD-F4 | Commissions | Partial | One rate applied to past bookings too |
-| AD-F5 | Settlements | Partial | Estimate only |
-| AD-F6 | Payouts | Missing | Recorded in the page but not saved |
+| AD-F5 | Settlements | Existing | Outstanding amount per salon using the agreed commission |
+| AD-F6 | Payouts | Existing | Scheduled, processing, paid or failed; simulated |
 | AD-F7 | Discrepancies | Missing |  |
-| AD-G1 | Refund requests | Missing |  |
+| AD-G1 | Refund requests | Existing | Reviewed step by step |
 | AD-G2 | Disputes | Missing |  |
 | AD-G3 | Booking and payment history | Partial | Ledger rows per booking |
-| AD-G4 | Decisions | Missing |  |
+| AD-G4 | Decisions | Partial | Approve or reject a refund |
 | AD-G5 | Resolution record | Missing |  |
 | AD-H1 | Marketplace settings | Partial | Commission, cancel hours, deposit |
-| AD-H2 | Categories and taxonomy | Missing |  |
+| AD-H2 | Categories and taxonomy | Partial | Add categories; no rename or merge |
 | AD-H3 | Policies with snapshots | Missing |  |
 | AD-H4 | Coupons and promotions | Missing | Salon coupons only |
 | AD-H5 | Booking rules | Missing | Hold time is hard-coded |
@@ -239,13 +239,13 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | AD-J1 | Admin accounts | Missing |  |
 | AD-J2 | Roles and permissions | Missing |  |
 | AD-J3 | Security settings | Missing |  |
-| AD-J4 | Admin activity | Missing |  |
-| AD-J5 | Audit history | Missing |  |
-| AD-J6 | Important platform changes | Missing |  |
-| AD-K1 | Receive support requests | Partial |  |
+| AD-J4 | Admin activity | Existing | Audit log screen |
+| AD-J5 | Audit history | Partial | Searchable log |
+| AD-J6 | Important platform changes | Existing | Policy, category and status changes are logged |
+| AD-K1 | Receive support requests | Existing | Customer and salon cases |
 | AD-K2 | Assign and prioritise | Missing |  |
-| AD-K3 | Communicate | Missing |  |
-| AD-K4 | Track resolution | Partial | Open or Resolved |
+| AD-K3 | Communicate | Partial | Reply to requester; no internal notes |
+| AD-K4 | Track resolution | Existing | Lifecycle with history |
 | AD-K5 | Secure support access | Missing |  |
 | AD-L1 | Notification templates | Missing |  |
 | AD-L2 | Delivery monitoring | Missing | No external channels |

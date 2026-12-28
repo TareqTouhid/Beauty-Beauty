@@ -9,7 +9,7 @@ Found while reading the code for the feature/edge-case doc. Paste into the Claud
 | G3 | (Fixed)  Ledger amounts client-authored | Server checks scope and max (1e6), not exact amount | Compute on server |
 | G4 | (Fixed)  Coupon check loose | Server bounds total vs best active coupon, not the applied code | Server-side coupon lookup |
 | G5 | (Fixed)  Coupon codes global | Keyed by code alone; two salons can overwrite; customers get all active codes | Key by salon+code, send only applicable |
-| G6 | Payouts and priceHistory not saved | No server handler, lost on reload | Add server storage |
+| G6 | (Fixed)  Payouts and priceHistory not saved | No server handler, lost on reload | Add server storage |
 | G7 | (Fixed)  Cancellation window not enforced | cancelHours is documented only; refund/fee computed in client | Enforce on server |
 | G8 | Suspend salon / shift changes leave old bookings | Validation only on new or rescheduled bookings | Flag or re-check affected bookings |
 | G9 | No customer waitlist join | Waitlist seeded only | Add join action |

@@ -107,6 +107,7 @@ export const server = createServer(async (req, res) => {
       // Always run a hash comparison so timing does not reveal whether the account exists.
       const ok = checkPassword(String(password || ''), u?.pw || 'scrypt$00$00');
       if (!u || !ok) return send(res, 401, { error: 'Incorrect email or password.' });
+      if (u.role === 'admin') store.audit(u, 'Signed in', u.id);
       return send(res, 200, { ok: true, role: u.role }, 'application/json', { 'Set-Cookie': setCookie(cname(url), store.newSession(u.id), 30 * 86400) });
     }
     if (req.method === 'POST' && url.pathname === '/api/register') {
@@ -124,7 +125,7 @@ export const server = createServer(async (req, res) => {
     if (req.method === 'POST' && url.pathname === '/api/admin/salon-accounts') {
       if (user.role !== 'admin') return send(res, 403, { error: 'Admins only.' });
       let r;
-      try { r = store.createSalonAccount(await body(req, 10_000)); } catch (e) { if (e.status) throw e; return send(res, 400, { error: e.message }); }
+      try { r = store.createSalonAccount(await body(req, 10_000), user); } catch (e) { if (e.status) throw e; return send(res, 400, { error: e.message }); }
       broadcast('');
       return send(res, 200, { ok: true, ...r });
     }
