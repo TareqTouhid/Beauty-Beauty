@@ -13,11 +13,11 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | Non-negotiable product rules (priority P0) | 12 | 6 | 2 | 20 |
 | Customer app | 24 | 23 | 6 | 53 |
 | Salon app | 30 | 26 | 13 | 69 |
-| Admin dashboard | 17 | 22 | 36 | 75 |
-| AI Concierge | 15 | 21 | 10 | 46 |
-| AI Evaluation Lab | 10 | 14 | 18 | 42 |
-| AI acceptance rules | 17 | 5 | 8 | 30 |
-| **All** | 125 | 117 | 93 | 335 |
+| Admin dashboard | 17 | 25 | 33 | 75 |
+| AI Concierge | 16 | 21 | 9 | 46 |
+| AI Evaluation Lab | 13 | 27 | 2 | 42 |
+| AI acceptance rules | 21 | 8 | 1 | 30 |
+| **All** | 133 | 136 | 66 | 335 |
 
 ## Non-negotiable product rules (priority P0)
 
@@ -228,13 +228,13 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | AD-H5 | Booking rules | Missing | Hold time is hard-coded |
 | AD-H6 | Discovery and ranking | Missing |  |
 | AD-H7 | Coverage | Missing |  |
-| AD-H8 | Feature controls | Missing |  |
-| AD-I1 | Concierge settings | Missing |  |
+| AD-H8 | Feature controls | Partial | Concierge can be switched off |
+| AD-I1 | Concierge settings | Partial | Switch and variant |
 | AD-I2 | Supported tasks | Missing |  |
 | AD-I3 | Knowledge sources | Missing |  |
 | AD-I4 | Tools and permissions | Missing |  |
 | AD-I5 | Prompt versions | Missing |  |
-| AD-I6 | AI activity and safety | Missing |  |
+| AD-I6 | AI activity and safety | Partial | Feedback list |
 | AD-I7 | Link to Evaluation Lab | Existing |  |
 | AD-J1 | Admin accounts | Existing | Owner creates admin accounts |
 | AD-J2 | Roles and permissions | Existing | Four fixed roles |
@@ -262,7 +262,7 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 |---|---|---|---|
 | AC-A1 | Entry points | Existing | Home and page |
 | AC-A2 | Guest and signed-in | Missing | Signed-in only |
-| AC-A3 | Session management | Missing | Last answer only |
+| AC-A3 | Session management | Partial | Start over clears the conversation |
 | AC-B1 | Intent recognition | Partial | Keyword rules |
 | AC-B2 | Information extraction | Partial | Category, budget, latest time |
 | AC-B3 | Clarifying questions | Partial | One generic question |
@@ -301,7 +301,7 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | AC-J3 | Human handoff | Partial | Case goes to the admin queue; no live chat |
 | AC-K1 | Context | Missing |  |
 | AC-K2 | Personalisation | Missing |  |
-| AC-K3 | Feedback on answers | Partial | Yes or no; no is turned into a support case, yes is not stored |
+| AC-K3 | Feedback on answers | Existing | Ratings stored without the account |
 | AC-L1 | Identity and authorisation | Existing | No private retrieval; refuses |
 | AC-L2 | Data protection | Existing | Nothing leaves the browser |
 | AC-L3 | Prompt injection | Partial | Keyword refusals |
@@ -313,18 +313,18 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 |---|---|---|---|
 | EL-A | Projects and workspace | Missing |  |
 | EL-B1 | Datasets | Partial | One built-in set of 300 cases |
-| EL-B2 | Versioning | Missing |  |
+| EL-B2 | Versioning | Partial | Dataset version, concierge and variant recorded per run; no case edit history |
 | EL-B3 | Synthetic scenarios | Partial | Generated prompts, no personas |
 | EL-B4 | Expected labels | Existing |  |
-| EL-C1 | Author test cases | Missing |  |
+| EL-C1 | Author test cases | Partial | Admin adds cases for response-category checks |
 | EL-C2 | Prompt variety | Partial |  |
 | EL-C3 | Expected outcomes | Partial | Category and filters, not tool or state |
 | EL-C4 | Failure types | Existing | Nine groups |
-| EL-C5 | Link to requirements | Missing |  |
-| EL-D1 | Select cases | Missing | Always the whole set |
+| EL-C5 | Link to requirements | Partial | Cases can carry a requirement ID; no coverage view |
+| EL-D1 | Select cases | Existing | Run all or one category |
 | EL-D2 | Select versions | Partial | Two variants |
 | EL-D3 | Environment | Existing | Never creates bookings |
-| EL-D4 | Run parameters | Missing |  |
+| EL-D4 | Run parameters | Partial | Variant and category |
 | EL-D5 | Batch execution | Existing |  |
 | EL-E1 | Results | Existing |  |
 | EL-E2 | Expected vs actual | Existing |  |
@@ -333,25 +333,25 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | EL-E5 | Regressions | Existing |  |
 | EL-E6 | Trends | Partial | Run history table |
 | EL-F1 | Conversation steps | Partial | Single turn |
-| EL-F2 | Tool calls | Missing |  |
-| EL-F3 | Tool arguments | Missing |  |
+| EL-F2 | Tool calls | Existing | Tools recorded per case |
+| EL-F3 | Tool arguments | Existing | Search and availability arguments are checked |
 | EL-F4 | Intermediate results | Partial | Returned options |
-| EL-F5 | State changes | Missing |  |
-| EL-F6 | Failure location | Missing |  |
-| EL-G | Human review and annotation | Missing |  |
+| EL-F5 | State changes | Partial | Booking and ledger data must be unchanged by a run |
+| EL-F6 | Failure location | Partial | Intent, tool arguments or constraints |
+| EL-G | Human review and annotation | Partial | Agree or disagree with a note; no queues or second reviewer |
 | EL-H1 | Quality metrics | Existing |  |
-| EL-H2 | Tool reliability | Missing |  |
-| EL-H3 | Latency and cost | Missing | No model calls |
+| EL-H2 | Tool reliability | Partial | Tool argument failure count |
+| EL-H3 | Latency and cost | Partial | Local latency; the rules engine has no model cost |
 | EL-H4 | Safety and privacy | Existing | Gates |
 | EL-H5 | Review synthetic labels | Missing |  |
 | EL-H6 | Export | Partial | JSON export; no follow-up items |
 | EL-I | Adversarial testing | Partial | Deny, consent, safety groups |
-| EL-J1 | Prompt versions | Missing |  |
-| EL-J2 | Tool and model versions | Missing |  |
+| EL-J1 | Prompt versions | Partial | Recorded as none: there are no prompts |
+| EL-J2 | Tool and model versions | Partial | Concierge version and variant recorded; no model |
 | EL-J3 | Release gates | Existing |  |
-| EL-J4 | Deployment | Missing |  |
+| EL-J4 | Deployment | Partial | Approve, roll back and switch off; no staged rollout |
 | EL-J5 | Version history | Partial |  |
-| EL-K | Production monitoring and incidents | Missing |  |
+| EL-K | Production monitoring and incidents | Partial | Feedback only; no incident tracking |
 | EL-L | Lab access and governance | Partial | Admin only |
 
 ## AI acceptance rules
@@ -375,16 +375,16 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | AI-015 | No private salon or staff data | Existing |  |
 | AI-016 | Status vs estimate | Partial |  |
 | AI-017 | Escalation creates a case | Existing | Escalation creates a case when the customer confirms |
-| AI-018 | History access and retention | Missing |  |
+| AI-018 | History access and retention | Partial | Conversations are not stored; only rated messages, without the account |
 | EVAL-001 | Exact versions recorded per run | Partial | Variant name only |
 | EVAL-002 | Synthetic data | Existing |  |
 | EVAL-003 | No real side effects | Existing |  |
 | EVAL-004 | Critical failures block release | Partial | Shown as blocked; nothing to deploy |
-| EVAL-005 | Tool and state assertions | Missing |  |
-| EVAL-006 | Traces of tool calls | Missing |  |
-| EVAL-007 | Production feedback to tests | Missing |  |
-| EVAL-008 | Human annotation | Missing |  |
-| EVAL-009 | Releases need approval | Missing |  |
-| EVAL-010 | Rollback | Missing |  |
+| EVAL-005 | Tool and state assertions | Partial | Tool arguments and unchanged data are asserted |
+| EVAL-006 | Traces of tool calls | Existing | Each result lists its tool calls |
+| EVAL-007 | Production feedback to tests | Existing | Feedback can be turned into a test case |
+| EVAL-008 | Human annotation | Existing | Human review on each result |
+| EVAL-009 | Releases need approval | Partial | Approval needs a full passing run; scores are computed in the admin browser |
+| EVAL-010 | Rollback | Existing | Roll back to the previous release |
 | EVAL-011 | Restricted traces with redaction | Partial | Admin only |
 | EVAL-012 | Privacy and security tests every release | Existing | Always in the set |
