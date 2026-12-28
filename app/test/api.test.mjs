@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 process.env.BB_DB = ':memory:'; process.env.BB_NO_LISTEN = '1'; process.env.BB_LOGIN_LIMIT = '1000'; process.env.BB_DEMO_PASSWORD = 'test-password-1';
-const { server } = await import('../server.js');
+const { server, store } = await import('../server.js');
 await new Promise((r) => server.listen(0, r));
 const base = `http://127.0.0.1:${server.address().port}`;
 
@@ -13,7 +13,7 @@ async function login(email) {
     const res = await fetch(base + path, { method, headers: { cookie, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
     return { status: res.status, json: await res.json() };
   };
-  return { get: () => call('GET', '/api/state').then((r) => r.json.state), put: (s) => call('PUT', '/api/state', s) };
+  return { cookie, get: () => call('GET', '/api/state').then((r) => r.json.state), put: (s) => call('PUT', '/api/state', s) };
 }
 const hm = (h, m = 0) => h * 60 + m;
 const newBooking = (S, over = {}) => ({
@@ -309,5 +309,32 @@ test('optional notices can be switched off; booking notices cannot', async () =>
   const r = await a.put({ ...A, settings: { ...A.settings, currency: 'AED', region: 'UAE' } });
   assert.equal(r.json.state.settings.currency, 'AED');
   await a.put({ ...r.json.state, settings: { ...A.settings, currency: 'SAR' } });
+});
+
+test('admin roles limit what an admin can change', async () => {
+  const a = await login('admin@beautybeauty.test');
+  const made = await fetch(base + '/api/admin/accounts', { method: 'POST', headers: { 'content-type': 'application/json', cookie: a.cookie }, body: JSON.stringify({ name: 'Fin', email: 'fin@example.com', adminRole: 'finance' }) });
+  assert.equal(made.status, 200);
+  assert.equal(store.adminRole(store.userByEmail('fin@example.com').id), 'finance');
+  const fin = store.userByEmail('fin@example.com');
+  const S = store.stateFor(fin);
+  store.applyState(fin, { ...S, settings: { ...S.settings, commission: 1 }, salons: S.salons.map((x) => ({ ...x, approved: false })) });
+  const after = store.stateFor(fin);
+  assert.equal(after.settings.commission, S.settings.commission);
+  assert.deepEqual(after.salons.map((x) => x.approved), S.salons.map((x) => x.approved));
+  assert.throws(() => store.createAdminAccount(fin, { name: 'x', email: 'x@example.com', adminRole: 'owner' }), /owner/);
+});
+test('a salon keeps private customer notes and can block online booking', async () => {
+  const s = await login('salon@beautybeauty.test'); let S = await s.get();
+  const mine = S.clients.find((x) => x.history.some((h) => h.id === 'BB-0992'));
+  assert.ok(mine && !('owner' in mine));
+  await s.put({ ...S, clients: S.clients.map((x) => (x.key === mine.key ? { ...x, note: 'Prefers quiet', blocked: true } : x)) });
+  const c = await login('customer@beautybeauty.test'); const C = await c.get();
+  assert.equal(C.clients.length, 0);
+  const b = newBooking(C, { date: '2027-03-02' });
+  assert.ok((await c.put({ ...C, bookings: [b, ...C.bookings] })).json.errors.some((e) => /not taking online bookings/.test(e)));
+  S = await s.get();
+  assert.equal(S.clients.find((x) => x.key === mine.key).note, 'Prefers quiet');
+  await s.put({ ...S, clients: S.clients.map((x) => ({ ...x, blocked: false })) });
 });
 test.after(() => server.close());

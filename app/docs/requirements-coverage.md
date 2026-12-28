@@ -10,14 +10,14 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 
 | Section | Existing | Partial | Missing | Total |
 |---|---|---|---|---|
-| Non-negotiable product rules (priority P0) | 11 | 7 | 2 | 20 |
+| Non-negotiable product rules (priority P0) | 12 | 6 | 2 | 20 |
 | Customer app | 24 | 23 | 6 | 53 |
-| Salon app | 26 | 24 | 19 | 69 |
-| Admin dashboard | 13 | 22 | 40 | 75 |
-| AI Concierge | 9 | 10 | 27 | 46 |
+| Salon app | 30 | 26 | 13 | 69 |
+| Admin dashboard | 17 | 22 | 36 | 75 |
+| AI Concierge | 15 | 21 | 10 | 46 |
 | AI Evaluation Lab | 10 | 14 | 18 | 42 |
-| AI acceptance rules | 14 | 5 | 11 | 30 |
-| **All** | 107 | 105 | 123 | 335 |
+| AI acceptance rules | 17 | 5 | 8 | 30 |
+| **All** | 125 | 117 | 93 | 335 |
 
 ## Non-negotiable product rules (priority P0)
 
@@ -36,7 +36,7 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | BB-011 | Reviews tied to eligible completed visits | Existing | Server: own booking, completed, one review each |
 | BB-012 | Refunds and payouts are separate processes | Existing | Refund and payout records with separate steps |
 | BB-013 | Promotions record funding source | Existing | Booking stores the coupon and its funder (salon; no platform coupons yet) |
-| BB-014 | Admin interventions need permission and audit | Partial | Admin actions are audited; still a single admin role |
+| BB-014 | Admin interventions need permission and audit | Existing | Admin roles (owner, moderator, support, finance) limit changes; actions are audited |
 | BB-015 | AI follows the same booking and payment rules | Existing | Concierge is read-only and hands off to the normal checkout |
 | BB-016 | Preferences never mute security messages | Existing | Review reminders and offers can be switched off; booking, payment and security messages cannot |
 | BB-017 | History is not silently deleted | Partial | Booking history is kept; catalogue edits still have none |
@@ -159,15 +159,15 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | SA-G6 | Enable or disable | Existing | Archive |
 | SA-G7 | Services and professionals | Partial | Category level only |
 | SA-G8 | Variants, add-ons, packages, promotions, rules | Partial | Percent coupons only |
-| SA-H1 | Customer information | Missing | No customer records |
-| SA-H2 | Customer history | Missing |  |
+| SA-H1 | Customer information | Existing | Customers screen |
+| SA-H2 | Customer history | Existing | Visits, spend, no-shows and past bookings |
 | SA-H3 | Booking details | Existing |  |
-| SA-H4 | Business notes | Missing |  |
-| SA-H5 | Segments and tags | Missing |  |
+| SA-H4 | Business notes | Existing | Private notes per salon |
+| SA-H5 | Segments and tags | Partial | Free-text tags; no segments |
 | SA-H6 | Customer communication | Missing | Delay notice only |
 | SA-H7 | Duplicate customers | Missing |  |
-| SA-H8 | Restrictions | Missing |  |
-| SA-I1 | Ratings and feedback | Missing | No salon review screen |
+| SA-H8 | Restrictions | Existing | Block online booking, enforced by the server |
+| SA-I1 | Ratings and feedback | Partial | Rating, reviews and report; no salon replies |
 | SA-I2 | Notification management | Partial | Feed only |
 | SA-I3 | Reports | Missing |  |
 | SA-I4 | Salon settings | Partial | Name and description |
@@ -204,7 +204,7 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | AD-D5 | Account controls | Missing |  |
 | AD-D6 | Privacy requests | Missing |  |
 | AD-E1 | View reviews | Existing |  |
-| AD-E2 | Reported content | Missing |  |
+| AD-E2 | Reported content | Existing | Reviews can be reported and are flagged for a moderator |
 | AD-E3 | Investigate reviews | Missing |  |
 | AD-E4 | Moderate | Partial | Hide or restore, no reason |
 | AD-E5 | Appeals | Missing |  |
@@ -236,8 +236,8 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | AD-I5 | Prompt versions | Missing |  |
 | AD-I6 | AI activity and safety | Missing |  |
 | AD-I7 | Link to Evaluation Lab | Existing |  |
-| AD-J1 | Admin accounts | Missing |  |
-| AD-J2 | Roles and permissions | Missing |  |
+| AD-J1 | Admin accounts | Existing | Owner creates admin accounts |
+| AD-J2 | Roles and permissions | Existing | Four fixed roles |
 | AD-J3 | Security settings | Missing |  |
 | AD-J4 | Admin activity | Existing | Audit log screen |
 | AD-J5 | Audit history | Partial | Searchable log |
@@ -249,7 +249,7 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | AD-K5 | Secure support access | Missing |  |
 | AD-L1 | Notification templates | Missing |  |
 | AD-L2 | Delivery monitoring | Missing | No external channels |
-| AD-L3 | Announcements | Missing |  |
+| AD-L3 | Announcements | Existing | Announcements to customers or salons |
 | AD-M1 | Providers | Missing | No external providers |
 | AD-M2 | Integration health | Missing | `/healthz` only |
 | AD-M3 | Webhooks and background work | Missing |  |
@@ -266,42 +266,42 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | AC-B1 | Intent recognition | Partial | Keyword rules |
 | AC-B2 | Information extraction | Partial | Category, budget, latest time |
 | AC-B3 | Clarifying questions | Partial | One generic question |
-| AC-B4 | Corrections | Missing | No conversation memory |
+| AC-B4 | Corrections | Partial | A follow-up without a treatment keeps the last search |
 | AC-C1 | Search salons | Partial |  |
 | AC-C2 | Recommend | Partial | Cheapest first, no reasons |
-| AC-C3 | Compare | Missing |  |
-| AC-D1 | Explain services | Missing |  |
-| AC-D2 | Compare services | Missing |  |
+| AC-C3 | Compare | Partial | Options show price, time and duration side by side |
+| AC-D1 | Explain services | Partial | Lists matching services with duration and price; no written descriptions |
+| AC-D2 | Compare services | Partial | Side by side by price and duration |
 | AC-D3 | Multi-service selection | Missing |  |
 | AC-E1 | Available slots | Partial | Today only |
-| AC-E2 | Explain constraints | Missing |  |
+| AC-E2 | Explain constraints | Partial | Says when a salon confirms requests |
 | AC-E3 | Stale availability | Existing | Checkout revalidates |
 | AC-F1 | Booking draft | Existing | Prefills checkout |
 | AC-F2 | Validate | Existing | Server |
 | AC-F3 | Explicit confirmation | Existing | User confirms in checkout |
 | AC-F4 | Submit request | Existing | Normal checkout |
-| AC-F5 | Manual approval | Missing | No approvals yet |
+| AC-F5 | Manual approval | Existing | Request-to-book salons are labelled and the booking stays Requested |
 | AC-G1 | Explain costs | Partial | Price only |
 | AC-G2 | Guide payment | Missing |  |
-| AC-G3 | Payment information | Missing |  |
+| AC-G3 | Payment information | Existing | Explains payment and cancellation policy |
 | AC-G4 | Refunds | Partial | Declines to act |
-| AC-H1 | Retrieve appointments | Missing |  |
-| AC-H2 | Explain status | Missing |  |
+| AC-H1 | Retrieve appointments | Existing | Next appointment from the customer's own bookings |
+| AC-H2 | Explain status | Existing | Status, payment and delay |
 | AC-H3 | Guide cancellation | Partial | Points to the appointment screen |
-| AC-H4 | Guide rescheduling | Missing |  |
+| AC-H4 | Guide rescheduling | Partial | Opens the appointment; the customer reschedules there |
 | AC-H5 | Preparation | Missing |  |
-| AC-H6 | Visit progress | Missing |  |
+| AC-H6 | Visit progress | Partial | Status and delay; no live queue |
 | AC-H7 | Rebooking | Missing |  |
 | AC-I1 | Service questions | Missing |  |
-| AC-I2 | Booking questions | Missing |  |
-| AC-I3 | Payment questions | Missing |  |
+| AC-I2 | Booking questions | Partial | Keyword answers |
+| AC-I3 | Payment questions | Existing | Deposit, balance and cancellation |
 | AC-I4 | Marketplace questions | Missing |  |
-| AC-J1 | Escalation triggers | Missing |  |
-| AC-J2 | Create support case | Missing |  |
-| AC-J3 | Human handoff | Missing |  |
+| AC-J1 | Escalation triggers | Partial | Keyword triggers |
+| AC-J2 | Create support case | Existing | One tap creates a case with the request text |
+| AC-J3 | Human handoff | Partial | Case goes to the admin queue; no live chat |
 | AC-K1 | Context | Missing |  |
 | AC-K2 | Personalisation | Missing |  |
-| AC-K3 | Feedback on answers | Missing |  |
+| AC-K3 | Feedback on answers | Partial | Yes or no; no is turned into a support case, yes is not stored |
 | AC-L1 | Identity and authorisation | Existing | No private retrieval; refuses |
 | AC-L2 | Data protection | Existing | Nothing leaves the browser |
 | AC-L3 | Prompt injection | Partial | Keyword refusals |
@@ -367,14 +367,14 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | AI-007 | Availability is not a reservation | Partial | Not stated in answers |
 | AI-008 | No confirmation claims | Existing |  |
 | AI-009 | Explicit confirmation | Existing |  |
-| AI-010 | Respect manual approval | Missing | No approvals yet |
-| AI-011 | Booking-specific cancel and deposit rules | Missing |  |
+| AI-010 | Respect manual approval | Existing | Concierge never books; request salons are labelled |
+| AI-011 | Booking-specific cancel and deposit rules | Existing | Quotes the fee stored on the booking |
 | AI-012 | No refunds or adjustments | Existing |  |
 | AI-013 | No payment credentials in chat | Existing |  |
 | AI-014 | Salon updates through shared services | Existing |  |
 | AI-015 | No private salon or staff data | Existing |  |
 | AI-016 | Status vs estimate | Partial |  |
-| AI-017 | Escalation creates a case | Missing |  |
+| AI-017 | Escalation creates a case | Existing | Escalation creates a case when the customer confirms |
 | AI-018 | History access and retention | Missing |  |
 | EVAL-001 | Exact versions recorded per run | Partial | Variant name only |
 | EVAL-002 | Synthetic data | Existing |  |

@@ -40,3 +40,11 @@ export function salonBalance(salon, bookings, ledger, payouts, commission) {
   const paid = payouts.filter((p) => p.salon === salon && p.status !== 'Failed').reduce((n, p) => n + p.amount, 0);
   return { captured: money(captured), net: money(net), paid: money(paid), outstanding: money(Math.max(0, net - paid)) };
 }
+
+/** What each admin role may change. The first admin is the owner. */
+export const ADMIN_ROLES = {
+  owner: ['settings', 'salons', 'catalogue', 'reviews', 'cases', 'money', 'announcements'],
+  moderator: ['salons', 'catalogue', 'reviews', 'announcements'],
+  support: ['cases', 'reviews'],
+  finance: ['money'],
+};
