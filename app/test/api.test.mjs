@@ -496,6 +496,45 @@ test('opening a personal record is logged, and only for people who can see it', 
   assert.ok(s.state().accessLog.some((x) => x.action === 'Viewed booking' && x.target === id));
   assert.equal((await c.get()).accessLog.length, 0);
 });
+test('open times come from the server, do not reserve, and follow holds through to expiry', async () => {
+  const c = await login(['customer','beautybeauty.test'].join('@'));
+  const day = '2027-02-02';
+  const open = async (staff = 's1a') => (await (await fetch(`${base}/api/slots?salon=s1&services=h1-s1&date=${day}&staff=${staff}`, { headers: { cookie: c.cookie } })).json());
+  const first = await open();
+  assert.equal(first.reserved, false);
+  assert.ok(first.slots.length > 1);
+  assert.deepEqual((await open()).slots, first.slots, 'asking for times reserves nothing');
+  const slot = first.slots[0];
+  const S = await c.get();
+  const held = newBooking(S, { date: day, start: slot.start, end: slot.end, items: slot.items, total: slot.total, sim: 'fail' });
+  let r = await c.put({ ...S, bookings: [held, ...S.bookings] });
+  assert.deepEqual(r.json.errors, []);
+  assert.ok(!(await open()).slots.some((s) => s.start === slot.start), 'a declined payment holds the time');
+  const late = newBooking(r.json.state, { date: day, start: slot.start, end: slot.end, items: slot.items, total: slot.total });
+  r = await c.put({ ...r.json.state, bookings: [late, ...r.json.state.bookings] });
+  assert.ok(r.json.errors.length, 'a time taken before confirmation is refused');
+  const row = store.all('bookings').find((b) => b.id === held.id);
+  const { __id, __owner, __salon, __at, ...data } = row;
+  store.put('bookings', held.id, { ...data, heldUntil: Date.now() - 1 }, 's1', __owner);
+  assert.ok((await open()).slots.some((s) => s.start === slot.start), 'an expired hold frees the time');
+  assert.equal((await c.get()).bookings.find((b) => b.id === held.id).payment, 'Hold expired');
+});
+test('open times respect closed days, opening hours and who may move a booking', async () => {
+  const c = await login(['customer','beautybeauty.test'].join('@'));
+  const ask = async (query, who = c) => (await (await fetch(`${base}/api/slots?${new URLSearchParams(query)}`, { headers: { cookie: who.cookie } })).json()).slots;
+  const q = { salon: 's1', services: 'h1-s1', date: '2027-02-03' };
+  const salon = store.all('salons').find((s) => s.id === 's1');
+  const slots = await ask(q);
+  assert.ok(slots.every((s) => s.start >= (salon.openTime ?? 0) && s.end <= (salon.closeTime ?? 1440)));
+  assert.deepEqual(await ask({ ...q, date: '2027-01-01' }), [], 'no times in the past');
+  assert.deepEqual(await ask({ ...q, services: 'nope' }), []);
+  assert.deepEqual(await ask({ ...q, salon: 's2' }, await login(['salon','beautybeauty.test'].join('@'))), [], 'a salon cannot list another salon');
+  const { __id, __owner, __salon, __at, ...data } = salon;
+  store.put('salons', 's1', { ...data, closedDays: [new Date('2027-02-03T12:00:00Z').getUTCDay()] }, __salon, __owner);
+  assert.deepEqual(await ask(q), [], 'closed days have no times');
+  store.put('salons', 's1', data, __salon, __owner);
+});
+
 test.after(() => server.close());
 
 const post = async (who, path, body) => {

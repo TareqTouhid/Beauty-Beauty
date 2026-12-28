@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Store, checkPassword, sha } from './lib/store.js';
+import { browserRules } from './lib/browser-rules.js';
 
 const PORT = Number(process.env.PORT || 3000);
 const DB_FILE = process.env.BB_DB || fileURLToPath(new URL('./data/beauty.db', import.meta.url));
@@ -20,7 +21,8 @@ if (creds) {
 const IMG_DIR = new URL('./public/img/', import.meta.url);
 const IMG_MANIFEST = JSON.parse(readFileSync(new URL('manifest.json', IMG_DIR), 'utf8'));
 const CSS_LINKS = ['tokens', 'components'].map((n) => `<link rel="stylesheet" href="/css/${n}.css">`).join('');
-const APP_HTML = readFileSync(new URL('./public/app.html', import.meta.url), 'utf8').replace('/*IMG_MANIFEST*/{}', JSON.stringify(IMG_MANIFEST)).replace('</head>', CSS_LINKS + '</head>');
+const APP_HTML = readFileSync(new URL('./public/app.html', import.meta.url), 'utf8').replace('/*IMG_MANIFEST*/{}', JSON.stringify(IMG_MANIFEST))
+  .replace('/*BB_RULES*/', () => browserRules(readFileSync(new URL('./lib/booking.js', import.meta.url), 'utf8'))).replace('</head>', CSS_LINKS + '</head>');
 const SIM_HTML = readFileSync(new URL('./public/simulator.html', import.meta.url), 'utf8');
 const LOGIN_HTML = readFileSync(new URL('./public/login.html', import.meta.url), 'utf8');
 
@@ -159,6 +161,7 @@ export const server = createServer(async (req, res) => {
       req.on('close', () => clients.delete(c));
       return;
     }
+    if (req.method === 'GET' && url.pathname === '/api/slots') return send(res, 200, store.slots(user, Object.fromEntries(url.searchParams)));
     if (req.method === 'GET' && url.pathname === '/api/state') return send(res, 200, { state: store.stateFor(user) });
     if (req.method === 'PUT' && url.pathname === '/api/state') {
       const { errors } = store.applyState(user, await body(req));

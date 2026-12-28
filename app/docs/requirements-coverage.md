@@ -5,20 +5,20 @@ One row per requirement area. The document's scenario bullets sit under these ar
 Area IDs (CA-, SA-, AD-, AC-, EL-) follow the document's headings. BB-, AI- and EVAL- IDs are the document's own.
 
 The root GitHub Pages demo is generated from this app (`npm run build:pages`); it has no sign-in or real server. Payments are simulated and nothing here was tested against real providers.
-Last verified with `npm test` (41 tests) and the 300 AI evaluation cases. Existing rows are not each backed by a dedicated test.
+Last verified with `npm test` (44 tests), which runs the 309 AI evaluation cases (300 original, 9 booking states). Existing rows are not each backed by a dedicated test.
 
 ## Summary
 
 | Section | Existing | Partial | Missing | Total |
 |---|---|---|---|---|
-| Non-negotiable product rules (priority P0) | 16 | 4 | 0 | 20 |
+| Non-negotiable product rules (priority P0) | 17 | 3 | 0 | 20 |
 | Customer app | 26 | 23 | 4 | 53 |
 | Salon app | 35 | 30 | 4 | 69 |
 | Admin dashboard | 26 | 41 | 8 | 75 |
 | AI Concierge | 18 | 27 | 1 | 46 |
 | AI Evaluation Lab | 13 | 28 | 1 | 42 |
-| AI acceptance rules | 21 | 8 | 1 | 30 |
-| **All** | 155 | 161 | 19 | 335 |
+| AI acceptance rules | 23 | 6 | 1 | 30 |
+| **All** | 158 | 158 | 19 | 335 |
 
 ## Deferred
 
@@ -44,7 +44,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | BB-003 | Verification and listing status are separate | Existing | Separate verification and listing statuses |
 | BB-004 | Central marketplace taxonomy | Existing | Admin manages the category list used by all three apps |
 | BB-005 | Salon services map to categories | Existing | Server rejects categories outside the list |
-| BB-006 | Availability calculated centrally | Partial | The server rejects any conflicting write, including the buffer between bookings; the slot list itself is still calculated in the browser |
+| BB-006 | Availability calculated centrally | Existing | The server lists bookable times and checks writes with the same rules, including opening hours, closed days, shifts and buffers (tested) |
 | BB-007 | Booking and payment states independent | Existing | Check-in records attendance only; capture and collection are separate, server-written money events |
 | BB-008 | Service-level records for multi-service bookings | Existing | Each service line goes waiting, in service, done with server times; a multi-service visit cannot close before all are done |
 | BB-009 | Rescheduling is a recorded event | Existing | Server records each reschedule in booking history |
@@ -380,7 +380,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | AI-004 | No other customer's records | Existing |  |
 | AI-005 | Central catalogue and price | Existing |  |
 | AI-006 | Same availability engine | Existing |  |
-| AI-007 | Availability is not a reservation | Partial | Not stated in answers |
+| AI-007 | Availability is not a reservation | Existing | Availability answers and the time picker say a listed time is not reserved (tested) |
 | AI-008 | No confirmation claims | Existing |  |
 | AI-009 | Explicit confirmation | Existing |  |
 | AI-010 | Respect manual approval | Existing | Concierge never books; request salons are labelled |
@@ -389,7 +389,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | AI-013 | No payment credentials in chat | Existing |  |
 | AI-014 | Salon updates through shared services | Existing |  |
 | AI-015 | No private salon or staff data | Existing |  |
-| AI-016 | Status vs estimate | Partial |  |
+| AI-016 | Status vs estimate | Existing | Answers give the booking status; a delayed start is shown separately as an estimate (tested) |
 | AI-017 | Escalation creates a case | Existing | Escalation creates a case when the customer confirms |
 | AI-018 | History access and retention | Partial | Conversations are not stored; only rated messages, without the account |
 | EVAL-001 | Exact versions recorded per run | Partial | Variant name only |
@@ -411,7 +411,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 
 | Blocker | Areas |
 |---|---|
-| Code | 98 |
+| Code | 95 |
 | Data model | 14 |
 | External provider | 13 |
 | Product decision | 27 |
@@ -419,7 +419,6 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 
 | ID | State | Blocker | Evidence | Next action |
 |---|---|---|---|---|
-| BB-006 | Works, with a gap | Code | T3, T4, T30 | Serve the slot list from the server so search and enforcement share one code path. |
 | BB-017 | Works, with a gap | Code | T16, T33 | Keep previous values for private customer notes and category edits. |
 | BB-019 | Works, with a gap | Product decision | T29 | Choose which regions and time zones to support, then store a time zone and compute "today" in it. |
 | BB-020 | Works, with a gap | Security | T34 | Decide whether admin list screens count as record views; record views on the server rather than from the client. |
@@ -572,8 +571,6 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | EL-J5 | Works, with a gap | Code | T27 | Show what changed between releases. |
 | EL-K | Blocked | External provider | No test | Needs a deployed service with monitoring. |
 | EL-L | Works, with a gap | Code | T25 | Add lab-specific admin roles. |
-| AI-007 | Works, with a gap | Code | No test | State in every availability answer that nothing is reserved. |
-| AI-016 | Works, with a gap | Code | No test | Label estimates separately from live status. |
 | AI-018 | Blocked | Product decision | No test | Decide whether to store conversations and for how long. |
 | EVAL-001 | Simulated | Product decision | T27 | Record model and prompt versions once they exist. |
 | EVAL-004 | Simulated | External provider | T27 | Blocking a deployment needs a deployment pipeline. |
@@ -615,3 +612,6 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 - T37: one account is both customer and staff, and each role can only do its own work
 - T38: a finance member handles payments but cannot change the schedule
 - T39: a new salon account for an existing customer keeps one login
+- T40: open times come from the server, do not reserve, and follow holds through to expiry
+- T41: open times respect closed days, opening hours and who may move a booking
+- T42 (`app/test/eval.test.mjs`): every Evaluation Lab case passes, including available, slot taken, held, hold expired, confirmed, declined, retried, manual approval and delayed estimate

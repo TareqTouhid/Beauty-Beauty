@@ -192,6 +192,50 @@ function cancellationFee(booking, policy, today) {
   return hoursUntil < policy.cancelHours ? Math.min(booking.deposit ?? booking.total, policy.fee) : 0;
 }
 
+/** Builds the booking that would result from starting at `start`, or null if validateBooking would refuse it.
+ *  Search and enforcement share that one function, so a listed time can never be one the server rejects for its schedule. */
+function planSlot(ctx, { salon, services: ids, date, start, staff: pref = 'any', ignore = null }) {
+  const { services, staff, buffer = BUFFER_MIN, today, nowMin } = ctx;
+  if (!Array.isArray(ids) || !ids.length || (date === today && nowMin !== undefined && start < nowMin)) return null;
+  const moving = ignore ? ctx.bookings.find((b) => b.id === ignore) : null;
+  const items = [];
+  let time = start;
+  for (const id of ids) {
+    const svc = services.get(id);
+    if (!svc) return null;
+    const price = moving?.items[items.length]?.price ?? svc.price;
+    let placed = null;
+    for (const a of staff.values()) {
+      if (a.salon !== salon || (pref !== 'any' && pref !== a.id)) continue;
+      const item = { service: id, name: svc.name, staff: a.id, start: time, end: time + svc.duration, price, resource: svc.resource };
+      const trial = [...items, item];
+      const total = trial.reduce((n, i) => n + i.price, 0);
+      // While searching, the price is whatever the items add up to; a moved booking keeps its own total.
+      const candidate = { id: ignore || '__slot', salon, date, start, end: item.end, items: trial, total };
+      const rules = moving ? { ...ctx, existing: { items: trial, total } } : { ...ctx, existing: undefined };
+      if (!validateBooking(candidate, rules)) { placed = item; break; }
+    }
+    if (!placed) return null;
+    items.push(placed);
+    time = placed.end + buffer;
+  }
+  const total = moving ? moving.total : items.reduce((n, i) => n + i.price, 0);
+  return { start, end: items.at(-1).end, items, total };
+}
+
+/** Every start time that can be booked on that day. Listing a time does not reserve it. */
+function listSlots(ctx, query) {
+  const team = [...ctx.staff.values()].filter((a) => a.salon === query.salon && a.active);
+  if (!team.length) return [];
+  const only = { ...ctx, bookings: ctx.bookings.filter((b) => b.salon === query.salon && (b.date === query.date || b.id === query.ignore)) };
+  const out = [];
+  for (let m = Math.ceil(Math.min(...team.map((a) => a.start)) / 15) * 15; m < Math.max(...team.map((a) => a.end)); m += 15) {
+    const slot = planSlot(only, { ...query, start: m });
+    if (slot) out.push(slot);
+  }
+  return out;
+}
+
 // Admin-governed lifecycles. Pure rules, no I/O.
 const DEFAULT_CATEGORIES = ['Hair', 'Nails', 'Skin', 'Makeup', 'Wellness'];
 const VERIFICATION = ['Draft', 'Submitted', 'Under review', 'More info required', 'Approved', 'Rejected'];
@@ -578,6 +622,22 @@ class Store {
         if (__owner) this.put('notifs', rid('N'), { role: 'customer', text: `Your held time for ${b.id} expired because payment was not completed.`, read: false, user: __owner }, null, null, Date.now());
       }
     }
+  }
+
+  /** Bookable start times, computed here so that search and enforcement cannot disagree. Nothing is reserved. */
+  slots(user, { salon, services, date, staff = 'any', ignore = null }) {
+    this.expireHolds();
+    const none = { slots: [], reserved: false, asOf: new Date().toISOString() };
+    if (user.role === 'seller' && salon !== user.salon) return none;
+    const ids = String(services || '').split(',').filter(Boolean).slice(0, 8);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) return none;
+    const map = (c) => new Map(this.all(c).map((x) => [x.id, x]).reverse());
+    const salons = new Map(this.all('salons').map((s) => [s.id, { ...s, ...salonStatus(s) }]));
+    const bookings = this.all('bookings'), settings = this.getKv('settings', SEED.settings);
+    // Only the person or salon that holds a booking may ask for times as if it were not there.
+    const own = bookings.find((b) => b.id === ignore && (user.role === 'admin' || (user.role === 'seller' ? b.salon === user.salon : b.__owner === user.id)));
+    const ctx = { today: TODAY, services: map('services'), staff: map('staff'), salons, bookings, coupons: [], buffer: settings.bufferMin, maxDays: settings.maxDays };
+    return { ...none, slots: listSlots(ctx, { salon, services: ids, date, staff, ignore: own ? own.id : null }) };
   }
 
   // ---------- projection: server data -> the shape the UI expects ----------
@@ -1212,6 +1272,7 @@ function handle(url, init) {
     if (store.isDisabled(user.id)) return reply(403, { error: 'This demo account is disabled. Reset the demo data to restore it.' });
     const body = () => JSON.parse(init.body || '{}');
     let out = reply(404, { error: 'Not found.' });
+    if (path === '/api/slots' && method === 'GET') out = reply(200, store.slots(user, Object.fromEntries(url.searchParams)));
     if (path === '/api/state' && method === 'GET') out = reply(200, { state: store.stateFor(user) });
     if (path === '/api/state' && method === 'PUT') {
       const { errors } = store.applyState(user, body());

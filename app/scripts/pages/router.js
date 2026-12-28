@@ -52,6 +52,7 @@ function handle(url, init) {
     if (store.isDisabled(user.id)) return reply(403, { error: 'This demo account is disabled. Reset the demo data to restore it.' });
     const body = () => JSON.parse(init.body || '{}');
     let out = reply(404, { error: 'Not found.' });
+    if (path === '/api/slots' && method === 'GET') out = reply(200, store.slots(user, Object.fromEntries(url.searchParams)));
     if (path === '/api/state' && method === 'GET') out = reply(200, { state: store.stateFor(user) });
     if (path === '/api/state' && method === 'PUT') {
       const { errors } = store.applyState(user, body());
