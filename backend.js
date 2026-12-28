@@ -301,6 +301,9 @@ const MEMBER_ROLES = {
 
 const SEED = {"salons":[{"id":"s1","name":"The Violet Room","area":"Al Olaya","distance":"1.2 km","photo":"salon","rating":4.9,"approved":true,"description":"A considered space for hair, skin and nails. Slow beauty, exceptional craft."},{"id":"s2","name":"Maison Bloom","area":"Al Malqa","distance":"3.8 km","photo":"studio","rating":4.8,"approved":true,"description":"Independent stylists and a thoughtful ritual for every guest."},{"id":"s3","name":"Studio Nude","area":"Al Nakheel","distance":"5.1 km","photo":"beauty","rating":4.7,"approved":true,"description":"Quiet luxury, soft textures and skilled hands."},{"id":"s4","name":"Lumière Beauty","area":"Al Yasmin","distance":"6.2 km","photo":"salon","rating":0,"approved":false,"description":"New salon awaiting verification."}],"services":[{"id":"h1-s1","salon":"s1","name":"Hair styling","category":"Hair","duration":45,"price":120,"photo":"hair","active":true,"resource":"Hair"},{"id":"h1-s2","salon":"s2","name":"Hair styling","category":"Hair","duration":45,"price":130,"photo":"hair","active":true,"resource":"Hair"},{"id":"h1-s3","salon":"s3","name":"Hair styling","category":"Hair","duration":45,"price":140,"photo":"hair","active":true,"resource":"Hair"},{"id":"h2-s1","salon":"s1","name":"Cut & finish","category":"Hair","duration":60,"price":160,"photo":"hair","active":true,"resource":"Hair"},{"id":"h2-s2","salon":"s2","name":"Cut & finish","category":"Hair","duration":60,"price":170,"photo":"hair","active":true,"resource":"Hair"},{"id":"h2-s3","salon":"s3","name":"Cut & finish","category":"Hair","duration":60,"price":180,"photo":"hair","active":true,"resource":"Hair"},{"id":"n1-s1","salon":"s1","name":"Signature manicure","category":"Nails","duration":30,"price":80,"photo":"nails","active":true,"resource":"Nails"},{"id":"n1-s2","salon":"s2","name":"Signature manicure","category":"Nails","duration":30,"price":90,"photo":"nails","active":true,"resource":"Nails"},{"id":"n1-s3","salon":"s3","name":"Signature manicure","category":"Nails","duration":30,"price":100,"photo":"nails","active":true,"resource":"Nails"},{"id":"n2-s1","salon":"s1","name":"Gel manicure","category":"Nails","duration":45,"price":110,"photo":"nails","active":true,"resource":"Nails"},{"id":"n2-s2","salon":"s2","name":"Gel manicure","category":"Nails","duration":45,"price":120,"photo":"nails","active":true,"resource":"Nails"},{"id":"n2-s3","salon":"s3","name":"Gel manicure","category":"Nails","duration":45,"price":130,"photo":"nails","active":true,"resource":"Nails"},{"id":"f1-s1","salon":"s1","name":"Hydrating facial","category":"Skin","duration":60,"price":180,"photo":"facial","active":true,"resource":"Skin"},{"id":"f1-s2","salon":"s2","name":"Hydrating facial","category":"Skin","duration":60,"price":190,"photo":"facial","active":true,"resource":"Skin"},{"id":"f1-s3","salon":"s3","name":"Hydrating facial","category":"Skin","duration":60,"price":200,"photo":"facial","active":true,"resource":"Skin"},{"id":"m1-s1","salon":"s1","name":"Soft glam makeup","category":"Makeup","duration":60,"price":220,"photo":"makeup","active":true,"resource":"Makeup"},{"id":"m1-s2","salon":"s2","name":"Soft glam makeup","category":"Makeup","duration":60,"price":230,"photo":"makeup","active":true,"resource":"Makeup"},{"id":"m1-s3","salon":"s3","name":"Soft glam makeup","category":"Makeup","duration":60,"price":240,"photo":"makeup","active":true,"resource":"Makeup"},{"id":"s1a-s1","salon":"s1","name":"Relaxing massage","category":"Wellness","duration":60,"price":190,"photo":"spa","active":true,"resource":"Wellness"},{"id":"s1a-s2","salon":"s2","name":"Relaxing massage","category":"Wellness","duration":60,"price":200,"photo":"spa","active":true,"resource":"Wellness"},{"id":"s1a-s3","salon":"s3","name":"Relaxing massage","category":"Wellness","duration":60,"price":210,"photo":"spa","active":true,"resource":"Wellness"}],"staff":[{"id":"s1a","salon":"s1","name":"Layla Hassan","photo":"portrait1","skills":["Hair","Makeup"],"start":540,"end":1080,"breakStart":780,"breakEnd":810,"active":true},{"id":"s1b","salon":"s1","name":"Noura Ali","photo":"portrait2","skills":["Nails","Skin"],"start":540,"end":1080,"breakStart":780,"breakEnd":810,"active":true},{"id":"s1c","salon":"s1","name":"Reem Khalid","photo":"portrait3","skills":["Hair","Skin","Wellness","Nails"],"start":540,"end":1080,"breakStart":780,"breakEnd":810,"active":true},{"id":"s2a","salon":"s2","name":"Maya Noor","photo":"portrait1","skills":["Hair","Makeup"],"start":540,"end":1080,"breakStart":780,"breakEnd":810,"active":true},{"id":"s2b","salon":"s2","name":"Amina Rose","photo":"portrait2","skills":["Nails","Skin"],"start":540,"end":1080,"breakStart":780,"breakEnd":810,"active":true},{"id":"s2c","salon":"s2","name":"Jana Adel","photo":"portrait3","skills":["Hair","Skin","Wellness","Nails"],"start":540,"end":1080,"breakStart":780,"breakEnd":810,"active":true},{"id":"s3a","salon":"s3","name":"Sara Amal","photo":"portrait1","skills":["Hair","Makeup"],"start":540,"end":1080,"breakStart":780,"breakEnd":810,"active":true},{"id":"s3b","salon":"s3","name":"Hana Noor","photo":"portrait2","skills":["Nails","Skin"],"start":540,"end":1080,"breakStart":780,"breakEnd":810,"active":true},{"id":"s3c","salon":"s3","name":"Leen Omar","photo":"portrait3","skills":["Hair","Skin","Wellness","Nails"],"start":540,"end":1080,"breakStart":780,"breakEnd":810,"active":true}],"bookings":[{"id":"BB-1001","salon":"s1","customer":"Mariam A.","owner":"demo","date":"2027-01-24","start":540,"end":585,"items":[{"service":"h1-s1","name":"Hair styling","staff":"s1a","start":540,"end":585,"price":120,"resource":"Hair"}],"total":120,"status":"Confirmed","payment":"Authorized","code":"4821","delay":0},{"id":"BB-1002","salon":"s1","customer":"Dina M.","owner":"other","date":"2027-01-24","start":585,"end":615,"items":[{"service":"n1-s1","name":"Signature manicure","staff":"s1b","start":585,"end":615,"price":80,"resource":"Nails"}],"total":80,"status":"In service","payment":"Captured","code":"6138","delay":15},{"id":"BB-1003","salon":"s1","customer":"Hana S.","owner":"other","date":"2027-01-24","start":630,"end":690,"items":[{"service":"f1-s1","name":"Hydrating facial","staff":"s1c","start":630,"end":690,"price":180,"resource":"Skin"}],"total":180,"status":"Confirmed","payment":"Authorized","code":"2519","delay":0},{"id":"BB-0992","salon":"s1","customer":"Mariam A.","owner":"demo","date":"2027-01-22","start":660,"end":690,"items":[{"service":"n1-s1","name":"Signature manicure","staff":"s1b","start":660,"end":690,"price":80,"resource":"Nails"}],"total":80,"status":"Completed","payment":"Captured","code":"3419","delay":0}],"favorites":["s2"],"coupons":[{"code":"GLOW10","percent":10,"active":true,"salon":"s1"}],"issues":[{"id":"T-201","owner":"other","subject":"Refund clarification","detail":"Customer asked about refund timing.","status":"Open"}],"reviews":[],"notifs":[{"role":"customer","text":"Your appointment is confirmed. See you at The Violet Room!","read":false}],"ledger":[{"id":"TX-1002","booking":"BB-1002","type":"Capture","amount":80,"date":"2027-01-24"},{"id":"TX-0992","booking":"BB-0992","type":"Capture","amount":80,"date":"2027-01-22"}],"seller":"s1","evalRun":null,"settings":{"commission":12,"cancelHours":24,"deposit":20},"waitlist":[{"id":"W1","customer":"Nadia R.","service":"n1-s1","date":"2027-01-24","status":"Waiting"}]};
 const TODAY = process.env.BB_TODAY || '2027-01-24';
+/** Zones the marketplace can show its timestamps in. Appointment times are salon wall-clock and are never converted. */
+const TIME_ZONES = ['Asia/Riyadh', 'Asia/Dubai', 'Asia/Qatar', 'Asia/Kuwait', 'Asia/Bahrain', 'Asia/Muscat', 'Asia/Amman', 'Africa/Cairo', 'Europe/London', 'UTC'];
+const maskEmail = (e) => String(e).replace(/^(.).*(@.*)$/, '$1***$2');
 
 const HOLD_MS = 15 * 60 * 1000;
 const rid = (p, n = 6) => p + randomBytes(8).toString('hex').slice(0, n).toUpperCase();
@@ -447,6 +450,16 @@ class Store {
     this.setKv('adminrole:' + id, adminRole);
     this.audit(actor, 'Admin account created', id, adminRole);
     return { email, password };
+  }
+  /** Opens a record holding personal data: logs the view and returns the fields that state leaves out. Null when not allowed. */
+  openRecord(user, kind, id) {
+    if (!this.recordAccess(user, kind, id)) return null;
+    id = clip(id, 40);
+    if (kind === 'client') { const { note = '', noteHistory = [] } = this.getKv(`client:${user.salon}:${id}`, {}); return { note, noteHistory }; }
+    if (kind === 'account') return { email: this.accounts([]).find((a) => a.id === id).email };
+    if (kind === 'case') return { detail: this.all('issues').find((i) => i.id === id).detail || '' };
+    const { note, guest } = this.all('bookings').find((b) => b.id === id);
+    return { note: note || '', guest: guest || '' };
   }
   /** Records that a salon or admin user opened a record with personal data. False when they cannot see it. */
   recordAccess(user, kind, id) {
@@ -651,7 +664,11 @@ class Store {
     const bookingsAll = D('bookings');
     const mine = (b) => role === 'admin' || (role === 'seller' && b.salon === user.salon) || (role === 'customer' && b.__owner === me);
     const bookings = bookingsAll.filter((b) => role !== 'seller' || b.salon === user.salon).map((b) => {
-      if (mine(b)) return { ...this.strip(b), ...(role === 'seller' ? { code: '' } : {}), owner: b.__owner === me ? 'demo' : b.__owner ? 'other' : 'walkin' };
+      if (mine(b)) {
+        const seen = { ...this.strip(b), ...(role === 'seller' ? { code: '' } : {}), owner: b.__owner === me ? 'demo' : b.__owner ? 'other' : 'walkin' };
+        if (role !== 'customer') { delete seen.note; delete seen.guest; } // returned by openRecord
+        return seen;
+      }
       // Other people's bookings: only the facts needed to compute availability.
       return { id: b.id, salon: b.salon, owner: 'other', customer: '', date: b.date, start: b.start, end: b.end, status: b.status, delay: b.delay || 0, total: 0, payment: '', code: '',
         items: b.items.map((i) => ({ service: i.service, name: '', staff: i.staff, start: i.start, end: i.end, price: 0, resource: i.resource })) };
@@ -659,7 +676,8 @@ class Store {
     // A salon sees the money and refunds of its own bookings, including customers'.
     const visBookingIds = new Set(bookings.filter((b) => role === 'admin' || (role === 'seller' ? b.salon === user.salon : b.owner !== 'other')).map((b) => b.id));
     const issues = D('issues').filter((i) => role === 'admin' || i.__owner === me || (role === 'seller' && i.__owner === user.salon))
-      .map((i) => ({ ...this.strip(i), status: caseStatus(i.status), owner: i.__owner === me ? 'demo' : i.__owner }));
+      .map((i) => ({ ...this.strip(i), status: caseStatus(i.status), owner: i.__owner === me ? 'demo' : i.__owner }))
+      .map((i) => { if (role !== 'customer' && !(role === 'seller' && i.owner === user.salon)) delete i.detail; return i; });
     // Hidden reviews stay visible to their author and salon so they can appeal.
     const reviews = D('reviews').filter((r) => role === 'admin' || !r.hidden || r.__owner === me || (role === 'seller' && r.__salon === user.salon)).map((r) => this.strip(r));
     const ledger = D('ledger').filter((l) => role === 'admin' || visBookingIds.has(l.booking)).map((l) => this.strip(l));
@@ -679,10 +697,10 @@ class Store {
     const can = (cap) => role !== 'seller' || MEMBER_ROLES[user.memberRole || 'owner'].includes(cap);
     return {
       workspace: this.workspace(user),
-      clients: role === 'seller' && can('clients') ? this.clients(user.salon, bookingsAll) : [],
+      clients: role === 'seller' && can('clients') ? this.clients(user.salon, bookingsAll).map(({ note, noteHistory, ...c }) => c) : [],
       adminRole: role === 'admin' ? this.adminRole(user.id) : '',
       concierge: this.concierge(),
-      ...(role === 'admin' ? { evalCases: this.getKv('evalCases', []), evalReviews: this.getKv('evalReviews', {}), releases: this.getKv('releases', []), feedbackLog: this.getKv('feedback', []), accounts: this.accounts(bookingsAll), failures: this.getKv('failures', []) } : {}),
+      ...(role === 'admin' ? { evalCases: this.getKv('evalCases', []), evalReviews: this.getKv('evalReviews', {}), releases: this.getKv('releases', []), feedbackLog: this.getKv('feedback', []), accounts: this.accounts(bookingsAll).map((a) => ({ ...a, email: maskEmail(a.email) })), failures: this.getKv('failures', []) } : {}),
       refunds: can('money') ? refunds : [], payouts: can('money') ? payouts : [], priceHistory, balances: can('money') ? balances : {}, categories: this.categories(), accessLog: role === 'customer' ? [] : D('access').filter((a) => role === 'admin' || a.__salon === user.salon).slice(0, 200).map((a) => this.strip(a)),
       audit: role === 'customer' ? [] : D('audit').filter((a) => role === 'admin' || a.__salon === user.salon).slice(0, 200).map((a) => this.strip(a)),
       salons: role === 'customer' ? salons.filter((s) => s.approved) : salons,
@@ -1089,7 +1107,7 @@ class Store {
         // Categories can be added, never removed, so existing services keep a valid category.
         const have = this.categories();
         const added = list('categories').map((c) => clip(c, 30).trim()).filter((c) => c && c !== 'All' && /^[\p{L}][\p{L}\p{N} &-]*$/u.test(c) && !have.some((h) => h.toLowerCase() === c.toLowerCase()));
-        if (added.length) { this.setKv('categories', [...have, ...new Set(added)].slice(0, 30)); this.audit(user, 'Category added', 'taxonomy', added.join(', ')); }
+        if (added.length) { this.setKv('categories', [...have, ...new Set(added)].slice(0, 30)); this.audit(user, 'Category added', 'taxonomy', `${added.join(', ')} (before: ${have.join(', ')})`); }
       }
 
       const myNotifs = new Map(this.all('notifs').map((n) => [n.id, n]));
@@ -1181,8 +1199,10 @@ class Store {
         for (const c of inc.clients.slice(0, 500)) {
           const old = mine.get(c?.key);
           if (!old) continue;
-          const n = { note: clip(c.note, 1000), tags: clip(c.tags, 200), blocked: !!c.blocked };
-          if (n.note !== (old.note || '') || n.tags !== (old.tags || '') || n.blocked !== !!old.blocked) { this.setKv(`client:${ownSalon}:${c.key}`, n); this.audit(user, n.blocked !== !!old.blocked ? (n.blocked ? 'Customer blocked' : 'Customer unblocked') : 'Customer notes changed', c.key); }
+          // A list entry carries no note; only an opened record sends one back.
+          const n = { note: c.note === undefined ? old.note || '' : clip(c.note, 1000), tags: clip(c.tags, 200), blocked: !!c.blocked };
+          if (n.note !== (old.note || '') || n.tags !== (old.tags || '') || n.blocked !== !!old.blocked) { const was = { at: new Date().toISOString(), by: user.name, note: old.note || '', tags: old.tags || '', blocked: !!old.blocked };
+            this.setKv(`client:${ownSalon}:${c.key}`, { ...n, noteHistory: [was, ...(old.noteHistory || [])].slice(0, 20) }); this.audit(user, n.blocked !== !!old.blocked ? (n.blocked ? 'Customer blocked' : 'Customer unblocked') : 'Customer notes changed', c.key); }
         }
       }
       if (role === 'admin') {
@@ -1193,6 +1213,8 @@ class Store {
           if (Number.isInteger(s.bufferMin) && s.bufferMin >= 0 && s.bufferMin <= 60) n.bufferMin = s.bufferMin;
           if (Number.isInteger(s.maxDays) && s.maxDays >= 1 && s.maxDays <= 365) n.maxDays = s.maxDays;
           if (typeof s.region === 'string' && s.region.trim()) n.region = clip(s.region, 60).trim();
+          const zone = TIME_ZONES.includes(s.timeZone) ? s.timeZone : settings.timeZone;
+          if (zone) n.timeZone = zone;
           if (JSON.stringify(n) !== JSON.stringify(settings)) {
             // Bookings stored before terms were recorded keep the terms in force until this change.
             for (const b of this.all('bookings')) if (!b.policy) this.put('bookings', b.__id, { ...this.strip(b), policy: { cancelHours: settings.cancelHours, fee: settings.deposit, commission: settings.commission } }, b.__salon, b.__owner);
@@ -1283,7 +1305,7 @@ function handle(url, init) {
     if (method === 'POST' && path.startsWith('/api/business/')) {
       try { out = reply(200, { ok: true, ...store.businessAction(user, path.slice('/api/business/'.length), body()) }); commit(store); broadcast(''); } catch (e) { out = reply(400, { error: e.message }); }
     }
-    if (method === 'POST' && path === '/api/access') { const r = body(); out = store.recordAccess(user, r.kind, r.id) ? reply(200, { ok: true }) : reply(403, { error: 'Not allowed.' }); }
+    if (method === 'POST' && path === '/api/access') { const r = body(), record = store.openRecord(user, r.kind, r.id); out = record ? reply(200, { ok: true, record }) : reply(403, { error: 'Not allowed.' }); }
     if (method === 'POST' && (path === '/api/admin/salon-accounts' || path === '/api/admin/accounts')) {
       if (user.role !== 'admin') return reply(403, { error: 'Admins only.' });
       if (path === '/api/admin/salon-accounts' && !['owner', 'moderator'].includes(store.adminRole(user.id))) return reply(403, { error: 'Your admin role cannot create salon accounts.' });

@@ -9,6 +9,9 @@ import { DEFAULT_CATEGORIES, VERIFICATION, LISTING, salonStatus, caseStatus, can
 
 const SEED = JSON.parse(readFileSync(new URL('./seed.json', import.meta.url), 'utf8'));
 export const TODAY = process.env.BB_TODAY || '2027-01-24';
+/** Zones the marketplace can show its timestamps in. Appointment times are salon wall-clock and are never converted. */
+export const TIME_ZONES = ['Asia/Riyadh', 'Asia/Dubai', 'Asia/Qatar', 'Asia/Kuwait', 'Asia/Bahrain', 'Asia/Muscat', 'Asia/Amman', 'Africa/Cairo', 'Europe/London', 'UTC'];
+const maskEmail = (e) => String(e).replace(/^(.).*(@.*)$/, '$1***$2');
 
 const HOLD_MS = 15 * 60 * 1000;
 const rid = (p, n = 6) => p + randomBytes(8).toString('hex').slice(0, n).toUpperCase();
@@ -155,6 +158,16 @@ export class Store {
     this.setKv('adminrole:' + id, adminRole);
     this.audit(actor, 'Admin account created', id, adminRole);
     return { email, password };
+  }
+  /** Opens a record holding personal data: logs the view and returns the fields that state leaves out. Null when not allowed. */
+  openRecord(user, kind, id) {
+    if (!this.recordAccess(user, kind, id)) return null;
+    id = clip(id, 40);
+    if (kind === 'client') { const { note = '', noteHistory = [] } = this.getKv(`client:${user.salon}:${id}`, {}); return { note, noteHistory }; }
+    if (kind === 'account') return { email: this.accounts([]).find((a) => a.id === id).email };
+    if (kind === 'case') return { detail: this.all('issues').find((i) => i.id === id).detail || '' };
+    const { note, guest } = this.all('bookings').find((b) => b.id === id);
+    return { note: note || '', guest: guest || '' };
   }
   /** Records that a salon or admin user opened a record with personal data. False when they cannot see it. */
   recordAccess(user, kind, id) {
@@ -359,7 +372,11 @@ export class Store {
     const bookingsAll = D('bookings');
     const mine = (b) => role === 'admin' || (role === 'seller' && b.salon === user.salon) || (role === 'customer' && b.__owner === me);
     const bookings = bookingsAll.filter((b) => role !== 'seller' || b.salon === user.salon).map((b) => {
-      if (mine(b)) return { ...this.strip(b), ...(role === 'seller' ? { code: '' } : {}), owner: b.__owner === me ? 'demo' : b.__owner ? 'other' : 'walkin' };
+      if (mine(b)) {
+        const seen = { ...this.strip(b), ...(role === 'seller' ? { code: '' } : {}), owner: b.__owner === me ? 'demo' : b.__owner ? 'other' : 'walkin' };
+        if (role !== 'customer') { delete seen.note; delete seen.guest; } // returned by openRecord
+        return seen;
+      }
       // Other people's bookings: only the facts needed to compute availability.
       return { id: b.id, salon: b.salon, owner: 'other', customer: '', date: b.date, start: b.start, end: b.end, status: b.status, delay: b.delay || 0, total: 0, payment: '', code: '',
         items: b.items.map((i) => ({ service: i.service, name: '', staff: i.staff, start: i.start, end: i.end, price: 0, resource: i.resource })) };
@@ -367,7 +384,8 @@ export class Store {
     // A salon sees the money and refunds of its own bookings, including customers'.
     const visBookingIds = new Set(bookings.filter((b) => role === 'admin' || (role === 'seller' ? b.salon === user.salon : b.owner !== 'other')).map((b) => b.id));
     const issues = D('issues').filter((i) => role === 'admin' || i.__owner === me || (role === 'seller' && i.__owner === user.salon))
-      .map((i) => ({ ...this.strip(i), status: caseStatus(i.status), owner: i.__owner === me ? 'demo' : i.__owner }));
+      .map((i) => ({ ...this.strip(i), status: caseStatus(i.status), owner: i.__owner === me ? 'demo' : i.__owner }))
+      .map((i) => { if (role !== 'customer' && !(role === 'seller' && i.owner === user.salon)) delete i.detail; return i; });
     // Hidden reviews stay visible to their author and salon so they can appeal.
     const reviews = D('reviews').filter((r) => role === 'admin' || !r.hidden || r.__owner === me || (role === 'seller' && r.__salon === user.salon)).map((r) => this.strip(r));
     const ledger = D('ledger').filter((l) => role === 'admin' || visBookingIds.has(l.booking)).map((l) => this.strip(l));
@@ -387,10 +405,10 @@ export class Store {
     const can = (cap) => role !== 'seller' || MEMBER_ROLES[user.memberRole || 'owner'].includes(cap);
     return {
       workspace: this.workspace(user),
-      clients: role === 'seller' && can('clients') ? this.clients(user.salon, bookingsAll) : [],
+      clients: role === 'seller' && can('clients') ? this.clients(user.salon, bookingsAll).map(({ note, noteHistory, ...c }) => c) : [],
       adminRole: role === 'admin' ? this.adminRole(user.id) : '',
       concierge: this.concierge(),
-      ...(role === 'admin' ? { evalCases: this.getKv('evalCases', []), evalReviews: this.getKv('evalReviews', {}), releases: this.getKv('releases', []), feedbackLog: this.getKv('feedback', []), accounts: this.accounts(bookingsAll), failures: this.getKv('failures', []) } : {}),
+      ...(role === 'admin' ? { evalCases: this.getKv('evalCases', []), evalReviews: this.getKv('evalReviews', {}), releases: this.getKv('releases', []), feedbackLog: this.getKv('feedback', []), accounts: this.accounts(bookingsAll).map((a) => ({ ...a, email: maskEmail(a.email) })), failures: this.getKv('failures', []) } : {}),
       refunds: can('money') ? refunds : [], payouts: can('money') ? payouts : [], priceHistory, balances: can('money') ? balances : {}, categories: this.categories(), accessLog: role === 'customer' ? [] : D('access').filter((a) => role === 'admin' || a.__salon === user.salon).slice(0, 200).map((a) => this.strip(a)),
       audit: role === 'customer' ? [] : D('audit').filter((a) => role === 'admin' || a.__salon === user.salon).slice(0, 200).map((a) => this.strip(a)),
       salons: role === 'customer' ? salons.filter((s) => s.approved) : salons,
@@ -797,7 +815,7 @@ export class Store {
         // Categories can be added, never removed, so existing services keep a valid category.
         const have = this.categories();
         const added = list('categories').map((c) => clip(c, 30).trim()).filter((c) => c && c !== 'All' && /^[\p{L}][\p{L}\p{N} &-]*$/u.test(c) && !have.some((h) => h.toLowerCase() === c.toLowerCase()));
-        if (added.length) { this.setKv('categories', [...have, ...new Set(added)].slice(0, 30)); this.audit(user, 'Category added', 'taxonomy', added.join(', ')); }
+        if (added.length) { this.setKv('categories', [...have, ...new Set(added)].slice(0, 30)); this.audit(user, 'Category added', 'taxonomy', `${added.join(', ')} (before: ${have.join(', ')})`); }
       }
 
       const myNotifs = new Map(this.all('notifs').map((n) => [n.id, n]));
@@ -889,8 +907,10 @@ export class Store {
         for (const c of inc.clients.slice(0, 500)) {
           const old = mine.get(c?.key);
           if (!old) continue;
-          const n = { note: clip(c.note, 1000), tags: clip(c.tags, 200), blocked: !!c.blocked };
-          if (n.note !== (old.note || '') || n.tags !== (old.tags || '') || n.blocked !== !!old.blocked) { this.setKv(`client:${ownSalon}:${c.key}`, n); this.audit(user, n.blocked !== !!old.blocked ? (n.blocked ? 'Customer blocked' : 'Customer unblocked') : 'Customer notes changed', c.key); }
+          // A list entry carries no note; only an opened record sends one back.
+          const n = { note: c.note === undefined ? old.note || '' : clip(c.note, 1000), tags: clip(c.tags, 200), blocked: !!c.blocked };
+          if (n.note !== (old.note || '') || n.tags !== (old.tags || '') || n.blocked !== !!old.blocked) { const was = { at: new Date().toISOString(), by: user.name, note: old.note || '', tags: old.tags || '', blocked: !!old.blocked };
+            this.setKv(`client:${ownSalon}:${c.key}`, { ...n, noteHistory: [was, ...(old.noteHistory || [])].slice(0, 20) }); this.audit(user, n.blocked !== !!old.blocked ? (n.blocked ? 'Customer blocked' : 'Customer unblocked') : 'Customer notes changed', c.key); }
         }
       }
       if (role === 'admin') {
@@ -901,6 +921,8 @@ export class Store {
           if (Number.isInteger(s.bufferMin) && s.bufferMin >= 0 && s.bufferMin <= 60) n.bufferMin = s.bufferMin;
           if (Number.isInteger(s.maxDays) && s.maxDays >= 1 && s.maxDays <= 365) n.maxDays = s.maxDays;
           if (typeof s.region === 'string' && s.region.trim()) n.region = clip(s.region, 60).trim();
+          const zone = TIME_ZONES.includes(s.timeZone) ? s.timeZone : settings.timeZone;
+          if (zone) n.timeZone = zone;
           if (JSON.stringify(n) !== JSON.stringify(settings)) {
             // Bookings stored before terms were recorded keep the terms in force until this change.
             for (const b of this.all('bookings')) if (!b.policy) this.put('bookings', b.__id, { ...this.strip(b), policy: { cancelHours: settings.cancelHours, fee: settings.deposit, commission: settings.commission } }, b.__salon, b.__owner);

@@ -151,7 +151,8 @@ export const server = createServer(async (req, res) => {
     }
     if (req.method === 'POST' && url.pathname === '/api/access') {
       const r = await body(req, 1_000);
-      return store.recordAccess(user, r.kind, r.id) ? send(res, 200, { ok: true }) : send(res, 403, { error: 'Not allowed.' });
+      const record = store.openRecord(user, r.kind, r.id);
+      return record ? send(res, 200, { ok: true, record }) : send(res, 403, { error: 'Not allowed.' });
     }
     if (req.method === 'GET' && url.pathname === '/api/events') {
       if (clients.size >= 200) return send(res, 503, { error: 'Too many live connections.' });

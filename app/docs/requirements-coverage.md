@@ -5,20 +5,20 @@ One row per requirement area. The document's scenario bullets sit under these ar
 Area IDs (CA-, SA-, AD-, AC-, EL-) follow the document's headings. BB-, AI- and EVAL- IDs are the document's own.
 
 The root GitHub Pages demo is generated from this app (`npm run build:pages`); it has no sign-in or real server. Payments are simulated and nothing here was tested against real providers.
-Last verified with `npm test` (44 tests), which runs the 309 AI evaluation cases (300 original, 9 booking states). Existing rows are not each backed by a dedicated test.
+Last verified with `npm test` (45 tests), which runs the 309 AI evaluation cases (300 original, 9 booking states). Existing rows are not each backed by a dedicated test.
 
 ## Summary
 
 | Section | Existing | Partial | Missing | Total |
 |---|---|---|---|---|
-| Non-negotiable product rules (priority P0) | 17 | 3 | 0 | 20 |
+| Non-negotiable product rules (priority P0) | 19 | 1 | 0 | 20 |
 | Customer app | 26 | 23 | 4 | 53 |
 | Salon app | 35 | 30 | 4 | 69 |
 | Admin dashboard | 26 | 41 | 8 | 75 |
 | AI Concierge | 18 | 27 | 1 | 46 |
 | AI Evaluation Lab | 13 | 28 | 1 | 42 |
 | AI acceptance rules | 23 | 6 | 1 | 30 |
-| **All** | 158 | 158 | 19 | 335 |
+| **All** | 160 | 156 | 19 | 335 |
 
 ## Deferred
 
@@ -55,10 +55,10 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | BB-014 | Admin interventions need permission and audit | Existing | Admin roles (owner, moderator, support, finance) limit changes; actions are audited |
 | BB-015 | AI follows the same booking and payment rules | Existing | Concierge is read-only and hands off to the normal checkout |
 | BB-016 | Preferences never mute security messages | Existing | Review reminders and offers can be switched off; booking, payment and security messages cannot |
-| BB-017 | History is not silently deleted | Partial | Booking history, and before and after values for salon, service, staff, coupon and policy edits; private customer notes and categories keep no previous value |
+| BB-017 | History is not silently deleted | Existing | Booking history and before and after values for edits; private customer notes keep their earlier versions, and category additions record the previous list (tested) |
 | BB-018 | Support cases have their own lifecycle | Existing | New to Closed lifecycle with history and replies |
-| BB-019 | Regional policies and currencies configurable | Partial | Region, currency code and policy values are admin settings; times are salon wall-clock and there is no time zone setting |
-| BB-020 | Sensitive access limited and logged | Partial | Role-scoped data; sign-ins, actions and opened booking, client, case and account records are logged. View logging is reported by the client and list screens are not logged |
+| BB-019 | Regional policies and currencies configurable | Partial | Region, currency code, time zone and policy values are admin settings; one zone for the whole marketplace, and the demo date is fixed |
+| BB-020 | Sensitive access limited and logged | Existing | Private notes, guest names, case details and account emails are left out of staff lists and sent only when a record is opened, which the server logs (tested). Customer names still show in lists |
 
 ## Customer app
 
@@ -411,17 +411,15 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 
 | Blocker | Areas |
 |---|---|
-| Code | 95 |
+| Code | 94 |
 | Data model | 14 |
 | External provider | 13 |
 | Product decision | 27 |
-| Security | 9 |
+| Security | 8 |
 
 | ID | State | Blocker | Evidence | Next action |
 |---|---|---|---|---|
-| BB-017 | Works, with a gap | Code | T16, T33 | Keep previous values for private customer notes and category edits. |
-| BB-019 | Works, with a gap | Product decision | T29 | Choose which regions and time zones to support, then store a time zone and compute "today" in it. |
-| BB-020 | Works, with a gap | Security | T34 | Decide whether admin list screens count as record views; record views on the server rather than from the client. |
+| BB-019 | Works, with a gap | Product decision | T43 | Decide on per-branch zones; a live clock needs a connected deployment. |
 | CA-A1 | Works, with a gap | External provider | T10 | Phone or social sign-up needs an SMS or identity provider. |
 | CA-A2 | Works, with a gap | External provider | T2 | Password reset needs email delivery. Add account lockout in code. |
 | CA-A3 | Works, with a gap | Code | No test | Add password change, sign out everywhere and self-serve account deletion. |
@@ -615,3 +613,4 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 - T40: open times come from the server, do not reserve, and follow holds through to expiry
 - T41: open times respect closed days, opening hours and who may move a booking
 - T42 (`app/test/eval.test.mjs`): every Evaluation Lab case passes, including available, slot taken, held, hold expired, confirmed, declined, retried, manual approval and delayed estimate
+- T43: personal fields are left out of staff state, and the marketplace time zone is a checked setting
