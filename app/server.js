@@ -124,9 +124,16 @@ export const server = createServer(async (req, res) => {
     if (!user) return send(res, 401, { error: 'Sign in required.' });
     if (req.method === 'POST' && url.pathname === '/api/admin/salon-accounts') {
       if (user.role !== 'admin') return send(res, 403, { error: 'Admins only.' });
+      if (!['owner', 'moderator'].includes(store.adminRole(user.id))) return send(res, 403, { error: 'Your admin role cannot create salon accounts.' });
       let r;
       try { r = store.createSalonAccount(await body(req, 10_000), user); } catch (e) { if (e.status) throw e; return send(res, 400, { error: e.message }); }
       broadcast('');
+      return send(res, 200, { ok: true, ...r });
+    }
+    if (req.method === 'POST' && url.pathname === '/api/admin/accounts') {
+      if (user.role !== 'admin') return send(res, 403, { error: 'Admins only.' });
+      let r;
+      try { r = store.createAdminAccount(user, await body(req, 10_000)); } catch (e) { if (e.status) throw e; return send(res, 400, { error: e.message }); }
       return send(res, 200, { ok: true, ...r });
     }
     if (req.method === 'GET' && url.pathname === '/api/events') {

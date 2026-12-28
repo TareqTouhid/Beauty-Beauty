@@ -1,11 +1,11 @@
 // SQLite persistence, role-scoped state projection and server-side validation.
 import { DatabaseSync } from 'node:sqlite';
-import { randomBytes, scryptSync, timingSafeEqual, createHash } from 'node:crypto';
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { validateBooking, isLive, cancellationFee, SELLER_TRANSITIONS } from './booking.js';
 
-import { DEFAULT_CATEGORIES, VERIFICATION, LISTING, salonStatus, caseStatus, canMoveCase, REFUND_NEXT, PAYOUT_NEXT, collected, salonBalance } from './governance.js';
+import { DEFAULT_CATEGORIES, VERIFICATION, LISTING, salonStatus, caseStatus, canMoveCase, REFUND_NEXT, PAYOUT_NEXT, collected, salonBalance, ADMIN_ROLES } from './governance.js';
 
 const SEED = JSON.parse(readFileSync(new URL('./seed.json', import.meta.url), 'utf8'));
 export const TODAY = process.env.BB_TODAY || '2027-01-24';
@@ -13,6 +13,8 @@ export const TODAY = process.env.BB_TODAY || '2027-01-24';
 const HOLD_MS = 15 * 60 * 1000;
 const rid = (p, n = 6) => p + randomBytes(8).toString('hex').slice(0, n).toUpperCase();
 const clip = (s, n) => String(s ?? '').slice(0, n);
+/** Opaque handle for a salon's customer: the salon never sees the account id. */
+const clientKey = (salon, userId) => createHash('sha256').update(salon + ':' + userId).digest('hex').slice(0, 16);
 const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
 const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 /** Appends to a booking's history. Only the server writes history; clients cannot edit it. */
@@ -95,6 +97,33 @@ export class Store {
 
   // Only optional messages can be switched off; booking, payment and security notices are always delivered.
   prefs(userId) { return { reviews: true, offers: true, ...this.getKv('prefs:' + userId, {}) }; }
+  adminRole(userId) { return this.getKv('adminrole:' + userId, 'owner'); }
+  /** Customers who have booked this salon, with the salon's own notes. */
+  clients(salon, bookings) {
+    const by = new Map();
+    for (const b of bookings) {
+      if (b.salon !== salon || !b.__owner) continue;
+      const key = clientKey(salon, b.__owner);
+      const c = by.get(key) || { key, name: b.customer, visits: 0, spend: 0, noShows: 0, last: '', history: [], ...this.getKv(`client:${salon}:${key}`, {}) };
+      if (b.status === 'Completed') { c.visits += 1; c.spend += b.total; if (b.date > c.last) c.last = b.date; }
+      if (b.status === 'No-show') c.noShows += 1;
+      c.history.push({ id: b.id, date: b.date, status: b.status });
+      by.set(key, c);
+    }
+    return [...by.values()];
+  }
+  createAdminAccount(actor, { email, name, adminRole }) {
+    email = String(email || '').trim().toLowerCase(); name = clip(name, 80).trim();
+    if (this.adminRole(actor.id) !== 'owner') throw new Error('Only an owner can add admin accounts.');
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 120) throw new Error('Enter a valid email address.');
+    if (!name || !Object.hasOwn(ADMIN_ROLES, adminRole)) throw new Error('Enter a name and choose a role.');
+    if (this.userByEmail(email)) throw new Error('An account with this email already exists.');
+    const password = randomBytes(9).toString('base64url'), id = rid('u-', 10);
+    this.q('INSERT INTO users(id,email,name,role,pw,salon,created) VALUES(?,?,?,?,?,?,?)').run(id, email, name, 'admin', hashPassword(password), null, new Date().toISOString());
+    this.setKv('adminrole:' + id, adminRole);
+    this.audit(actor, 'Admin account created', id, adminRole);
+    return { email, password };
+  }
   categories() { return this.getKv('categories', DEFAULT_CATEGORIES); }
   /** Append-only record of privileged actions. Nothing in the API can edit or delete it. */
   audit(user, action, target, detail = '') {
@@ -195,6 +224,8 @@ export class Store {
       for (const s of salons) if (role === 'admin' || s.id === user.salon) balances[s.id] = salonBalance(s.id, bookingsAll, allLedger, allPayouts, commission);
     }
     return {
+      clients: role === 'seller' ? this.clients(user.salon, bookingsAll) : [],
+      adminRole: role === 'admin' ? this.adminRole(user.id) : '',
       refunds, payouts, priceHistory, balances, categories: this.categories(), audit: role === 'admin' ? D('audit').slice(0, 200).map((a) => this.strip(a)) : [],
       salons: role === 'customer' ? salons.filter((s) => s.approved) : salons,
       services, staff, bookings, coupons, issues, reviews, ledger, waitlist, notifs, favorites,
@@ -209,6 +240,7 @@ export class Store {
   applyState(user, inc) {
     const errors = [];
     const role = user.role;
+    const perms = role === 'admin' ? ADMIN_ROLES[this.adminRole(user.id)] || [] : [];
     const err = (m) => errors.length < 5 && errors.push(m);
     if (!inc || typeof inc !== 'object') return { errors: ['Invalid request.'] };
     this.db.exec('BEGIN IMMEDIATE');
@@ -248,6 +280,7 @@ export class Store {
           if (isCust && raw.deposit !== undefined) nb.deposit = isNum(raw.deposit) && raw.deposit >= 0 && raw.deposit <= nb.total ? raw.deposit : nb.total;
           nb.policy = currentPolicy;
           if (raw.coupon) nb.coupon = clip(raw.coupon, 20).toUpperCase();
+          if (isCust && this.getKv(`client:${nb.salon}:${clientKey(nb.salon, user.id)}`, {}).blocked) { err('This salon is not taking online bookings from this account. Contact the salon.'); continue; }
           const bad = validateBooking(nb, { today: TODAY, services, staff, salons, bookings: allForSalon(), coupons });
           if (bad) { err(bad); continue; }
           const failed = isCust && nb.status === 'Payment pending';
@@ -341,7 +374,7 @@ export class Store {
       const ownsBooking = (id) => { const b = current.get(id); return !!b && (role === 'admin' || (role === 'customer' && b.__owner === user.id) || (role === 'seller' && b.salon === ownSalon)); };
 
       // --- catalogue: salons / services / staff / coupons ---
-      const myCatalog = (o) => role === 'admin' || (role === 'seller' && o.salon === ownSalon);
+      const myCatalog = (o) => perms.includes('catalogue') || (role === 'seller' && o.salon === ownSalon);
       for (const s of list('services')) {
         if (!s || typeof s.id !== 'string' || !myCatalog(s) || !salons.has(s.salon)) continue;
         const ok = this.categories().includes(s.category) && isNum(s.price) && s.price >= 0 && s.price <= 100000 && isNum(s.duration) && s.duration >= 5 && s.duration <= 480 && typeof s.name === 'string' && s.name.trim();
@@ -377,6 +410,7 @@ export class Store {
         const before = { ...this.strip(old), ...salonStatus(old) };
         const next = { ...before };
         if (role === 'admin') {
+          if (!perms.includes('salons')) continue;
           next.name = clip(s.name, 80) || old.name;
           let verification = VERIFICATION.includes(s.verification) ? s.verification : before.verification;
           let listing = LISTING.includes(s.listing) ? s.listing : before.listing;
@@ -411,7 +445,11 @@ export class Store {
       const reviews = this.all('reviews');
       for (const r of list('reviews')) {
         const ex = reviews.find((x) => x.booking === r?.booking);
-        if (ex) { if (role === 'admin' && !!r.hidden !== !!ex.hidden) { this.put('reviews', ex.booking, { ...this.strip(ex), hidden: !!r.hidden }, ex.salon); this.audit(user, r.hidden ? 'Review hidden' : 'Review restored', ex.booking); } continue; }
+        if (ex) { if (perms.includes('reviews') && !!r.hidden !== !!ex.hidden) { this.put('reviews', ex.booking, { ...this.strip(ex), hidden: !!r.hidden }, ex.salon); this.audit(user, r.hidden ? 'Review hidden' : 'Review restored', ex.booking); }
+          // Anyone who can see a review may report it; a moderator decides.
+          const why = clip(r.report, 300).trim();
+          if (role !== 'admin' && why && !ex.report && (role === 'customer' || ex.salon === ownSalon)) this.put('reviews', ex.booking, { ...this.strip(ex), report: why }, ex.salon, ex.__owner);
+          continue; }
         const b = current.get(r?.booking);
         if (role !== 'customer' || !b || b.__owner !== user.id || b.status !== 'Completed' || !isNum(r.rating) || r.rating < 1 || r.rating > 5) continue;
         this.put('reviews', b.id, { booking: b.id, salon: b.salon, rating: Math.round(r.rating), text: clip(r.text, 1000) }, b.salon, user.id);
@@ -428,7 +466,7 @@ export class Store {
       for (const i of list('issues')) {
         const ex = issues.get(i?.id);
         if (ex) {
-          if (role !== 'admin') continue;
+          if (!perms.includes('cases')) continue;
           const from = caseStatus(ex.status), reply = i.reply !== ex.reply ? clip(i.reply, 1000).trim() : '';
           const moving = i.status && caseStatus(i.status) !== from;
           if (moving && !canMoveCase(from, i.status)) { err(`A case cannot move from ${from} to ${clip(i.status, 20)}.`); continue; }
@@ -448,7 +486,7 @@ export class Store {
       }
       for (const w of list('waitlist')) {
         const ex = this.all('waitlist').find((x) => x.id === w?.id);
-        if (ex && (role === 'admin' || (role === 'seller' && ex.__salon === ownSalon)) && ['Waiting', 'Booked', 'Cancelled'].includes(w.status)) this.put('waitlist', ex.id, { ...this.strip(ex), status: w.status }, ex.__salon);
+        if (ex && ((role === 'seller' && ex.__salon === ownSalon)) && ['Waiting', 'Booked', 'Cancelled'].includes(w.status)) this.put('waitlist', ex.id, { ...this.strip(ex), status: w.status }, ex.__salon);
       }
       // --- refunds: their own record and lifecycle, separate from booking status and payouts ---
       const refunds = new Map(this.all('refunds').map((r) => [r.id, r]));
@@ -466,7 +504,7 @@ export class Store {
           notifySalon(b.salon, `Refund requested for ${b.id}.`);
           continue;
         }
-        if (role !== 'admin' || r.status === ex.status) continue;
+        if (!perms.includes('money') || r.status === ex.status) continue;
         if (!REFUND_NEXT[ex.status]?.includes(r.status)) { err(`A refund cannot move from ${ex.status} to ${clip(r.status, 20)}.`); continue; }
         this.put('refunds', ex.id, logged({ ...this.strip(ex), status: r.status }, role, r.status), ex.__salon, ex.__owner);
         this.audit(user, 'Refund', ex.id, `${ex.status} to ${r.status}`);
@@ -481,7 +519,7 @@ export class Store {
       }
 
       // --- payouts: what the platform pays a salon. Admin only; the amount is capped by the server. ---
-      if (role === 'admin') {
+      if (perms.includes('money')) {
         const payouts = new Map(this.all('payouts').map((p) => [p.id, p]));
         for (const p of list('payouts')) {
           const ex = payouts.get(p?.id);
@@ -498,6 +536,8 @@ export class Store {
             notifySalon(ex.salon, `Payout ${ex.id}: ${p.status.toLowerCase()}.`);
           }
         }
+      }
+      if (perms.includes('catalogue')) {
         // Categories can be added, never removed, so existing services keep a valid category.
         const have = this.categories();
         const added = list('categories').map((c) => clip(c, 30).trim()).filter((c) => c && c !== 'All' && /^[\p{L}][\p{L}\p{N} &-]*$/u.test(c) && !have.some((h) => h.toLowerCase() === c.toLowerCase()));
@@ -522,8 +562,24 @@ export class Store {
         const p = inc.profile.prefs;
         if (p && typeof p === 'object') this.setKv('prefs:' + user.id, { reviews: p.reviews !== false, offers: p.offers !== false });
       }
+      const a = inc.announcement;
+      if (perms.includes('announcements') && a && ['customer', 'seller'].includes(a.audience) && clip(a.text, 300).trim()) {
+        const text = 'Announcement: ' + clip(a.text, 300).trim();
+        if (a.audience === 'customer') for (const u of this.q("SELECT id FROM users WHERE role='customer'").all()) notifyUser(u.id, text);
+        else for (const id of salons.keys()) notifySalon(id, text);
+        this.audit(user, 'Announcement', a.audience, text);
+      }
+      if (role === 'seller' && Array.isArray(inc.clients)) {
+        const mine = new Map(this.clients(ownSalon, this.all('bookings')).map((c) => [c.key, c]));
+        for (const c of inc.clients.slice(0, 500)) {
+          const old = mine.get(c?.key);
+          if (!old) continue;
+          const n = { note: clip(c.note, 1000), tags: clip(c.tags, 200), blocked: !!c.blocked };
+          if (n.note !== (old.note || '') || n.tags !== (old.tags || '') || n.blocked !== !!old.blocked) this.setKv(`client:${ownSalon}:${c.key}`, n);
+        }
+      }
       if (role === 'admin') {
-        const s = inc.settings;
+        const s = perms.includes('settings') ? inc.settings : null;
         if (s && isNum(s.commission) && isNum(s.cancelHours) && isNum(s.deposit) && s.commission >= 0 && s.commission <= 100 && s.cancelHours >= 0 && s.cancelHours <= 720 && s.deposit >= 0 && s.deposit <= 10000) {
           const n = { commission: s.commission, cancelHours: s.cancelHours, deposit: s.deposit };
           if (/^[A-Z]{3}$/.test(s.currency)) n.currency = s.currency;
