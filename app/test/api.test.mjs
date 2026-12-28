@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 process.env.BB_DB = ':memory:'; process.env.BB_NO_LISTEN = '1'; process.env.BB_LOGIN_LIMIT = '1000'; process.env.BB_DEMO_PASSWORD = 'test-password-1';
 const { server, store } = await import('../server.js');
+const { codeAt } = await import('../lib/totp.js');
 await new Promise((r) => server.listen(0, r));
 const base = `http://127.0.0.1:${server.address().port}`;
 
@@ -246,7 +247,7 @@ test('refunds and payouts are separate processes with server-checked amounts', a
   r = await ask(30, 'RF-OK1'); assert.deepEqual(r.json.errors, []);
   const a = await login('admin@beautybeauty.test'); S = await a.get();
   const before = S.balances.s1.outstanding;
-  const step = async (key, id, status) => { const x = await a.put({ ...S, [key]: S[key].map((v) => (v.id === id ? { ...v, status } : v)) }); S = x.json.state; return x.json.errors; };
+  const step = async (key, id, status) => { const x = await a.put({ ...S, [key]: S[key].map((v) => (v.id === id ? { ...v, status, ...(status === 'Approved' ? { decision: 'Chip confirmed' } : {}) } : v)) }); S = x.json.state; return x.json.errors; };
   assert.ok((await step('refunds', 'RF-OK1', 'Succeeded')).length, 'no skipping steps');
   for (const st of ['Under review', 'Approved', 'Processing', 'Succeeded']) assert.deepEqual(await step('refunds', 'RF-OK1', st), []);
   const b = S.bookings.find((x) => x.id === 'BB-0992');
@@ -802,4 +803,42 @@ test('admins can search customers by email or phone; nobody else can', async () 
   assert.deepEqual((await search(a, '501234567')).ids, ['u-customer']);
   assert.equal((await search(await asRole('customer'), 'customer')).status, 403);
   assert.equal((await search(await asRole('salon'), 'customer')).status, 403);
+});
+
+test('a refund decision needs a note and may approve part of the request', async () => {
+  const c = await asRole('customer'); const C = await c.get();
+  store.put('bookings', 'BB-RF1', { id: 'BB-RF1', salon: 's1', date: '2027-01-20', total: 100, items: [], start: 600, end: 660, status: 'Completed', payment: 'Captured' }, 's1', 'u-customer');
+  store.put('ledger', 'TX-RF1', { id: 'TX-RF1', booking: 'BB-RF1', type: 'Capture (demo)', amount: 100, date: '2027-01-20' }, 's1');
+  const asked = await c.put({ ...C, refunds: [{ id: 'RF-PART1', booking: 'BB-RF1', amount: 60, reason: 'Half done' }, ...C.refunds] });
+  assert.deepEqual(asked.json.errors, []);
+  const a = await asRole('admin'); let S = await a.get();
+  const step = async (patch) => { const r = await a.put({ ...S, refunds: S.refunds.map((x) => (x.id === 'RF-PART1' ? { ...x, ...patch } : x)) }); S = r.json.state; return r.json.errors; };
+  assert.deepEqual(await step({ status: 'Under review' }), []);
+  assert.ok((await step({ status: 'Approved', approved: 40 })).some((e) => /note/.test(e)));
+  assert.ok((await step({ status: 'Approved', approved: 90, decision: 'Too much' })).some((e) => /no more than/.test(e)));
+  assert.deepEqual(await step({ status: 'Approved', approved: 40, decision: 'One service redone' }), []);
+  for (const status of ['Processing', 'Succeeded']) assert.deepEqual(await step({ status }), []);
+  assert.ok(store.all('ledger').some((l) => l.booking === 'BB-RF1' && l.type === 'Refund (demo)' && l.amount === 40 && l.at));
+  assert.equal(S.bookings.find((b) => b.id === 'BB-RF1').payment, 'Partially refunded');
+  assert.ok((await c.get()).notifs.some((n) => /40 of 60 SAR: One service redone/.test(n.text)));
+});
+
+test('an admin who turns on two-step sign-in needs a code to get in', async () => {
+  const email = ['admin', 'beautybeauty.test'].join('@');
+  const a = await login(email);
+  const call = async (body, cookie = a.cookie) => { const r = await fetch(base + '/api/admin/two-step', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, ...(await r.json()) }; };
+  const signIn = async (code) => { const r = await fetch(base + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: process.env.BB_DEMO_PASSWORD, code }) }); return { status: r.status, ...(await r.json()) }; };
+  assert.equal((await call({ action: 'start', password: 'wrong' })).status, 401);
+  const { secret } = await call({ action: 'start', password: process.env.BB_DEMO_PASSWORD });
+  assert.equal((await signIn()).status, 200, 'not on until a code is confirmed');
+  const now = () => Math.floor(Date.now() / 30000);
+  assert.equal((await call({ action: 'confirm', code: codeAt(secret, now() - 1) })).enabled, true);
+  const refused = await signIn();
+  assert.equal(refused.status, 401); assert.equal(refused.twoStep, true);
+  const code = codeAt(secret, now());
+  assert.equal((await signIn(code)).status, 200);
+  assert.equal((await signIn(code)).status, 401, 'a code works once');
+  assert.equal((await call({ action: 'disable', code: codeAt(secret, now() + 1) })).enabled, false);
+  assert.equal((await signIn()).status, 200);
+  assert.equal((await call({ action: 'status' }, (await asRole('customer')).cookie)).status, 403);
 });

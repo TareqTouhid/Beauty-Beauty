@@ -891,7 +891,7 @@ class Store {
         return Math.max(0, Math.min(b.deposit ?? b.total, round2(b.total - collected(b.id, rows))));
       };
       const settled = (b) => (collected(b.id, this.all('ledger')) >= b.total ? 'Captured' : 'Deposit captured');
-      const ledger = (b, type, amount) => { const id = 'TX-' + rid('', 7); this.put('ledger', id, { id, booking: b.id, type, amount, date: TODAY }, b.salon); };
+      const ledger = (b, type, amount) => { const id = 'TX-' + rid('', 7); this.put('ledger', id, { id, booking: b.id, type, amount, date: TODAY, at: new Date().toISOString() }, b.salon); };
 
       // --- bookings (the critical path) ---
       const current = new Map(this.all('bookings').map((b) => [b.id, b]));
@@ -1267,7 +1267,7 @@ class Store {
         if (!ex) {
           const b = current.get(r?.booking);
           if (role !== 'customer' || !b || b.__owner !== user.id || !/^RF-[A-Z0-9]{3,12}$/.test(String(r.id))) continue;
-          const open = [...refunds.values()].filter((x) => x.booking === b.id && !['Rejected', 'Succeeded'].includes(x.status)).reduce((n, x) => n + x.amount, 0);
+          const open = [...refunds.values()].filter((x) => x.booking === b.id && !['Rejected', 'Succeeded'].includes(x.status)).reduce((n, x) => n + (x.approved ?? x.amount), 0);
           const max = collected(b.id, this.all('ledger')) - open;
           if (!isNum(r.amount) || r.amount <= 0 || r.amount > max + 0.001) { err('The refund amount is more than was paid for this booking.'); continue; }
           if (!clip(r.reason, 500).trim()) { err('Give a reason for the refund request.'); continue; }
@@ -1278,15 +1278,26 @@ class Store {
         }
         if (!perms.includes('money') || r.status === ex.status) continue;
         if (!REFUND_NEXT[ex.status]?.includes(r.status)) { err(`A refund cannot move from ${ex.status} to ${clip(r.status, 20)}.`); continue; }
-        this.put('refunds', ex.id, logged({ ...this.strip(ex), status: r.status }, role, r.status), ex.__salon, ex.__owner);
-        this.audit(user, 'Refund', ex.id, `${ex.status} to ${r.status}`);
-        notifyUser(ex.__owner, `Refund for ${ex.booking}: ${r.status.toLowerCase()}.`);
+        // The decision itself carries a note, and an approval may be for part of what was asked.
+        const deciding = ['Approved', 'Rejected'].includes(r.status);
+        const decision = deciding ? clip(r.decision, 500).trim() : ex.decision;
+        if (deciding && !decision) { err('Record a note with the refund decision.'); continue; }
+        let approved = ex.approved;
+        if (r.status === 'Approved') {
+          approved = r.approved ?? ex.amount;
+          if (!isNum(approved) || approved <= 0 || approved > ex.amount) { err('Approve more than zero and no more than was requested.'); continue; }
+        }
+        const detail = deciding ? `${r.status === 'Approved' ? `${approved} of ${ex.amount} SAR: ` : ''}${decision}` : '';
+        this.put('refunds', ex.id, logged({ ...this.strip(ex), status: r.status, ...(decision ? { decision } : {}), ...(approved ? { approved } : {}) }, role, r.status, detail), ex.__salon, ex.__owner);
+        this.audit(user, 'Refund', ex.id, `${ex.status} to ${r.status}${detail ? `: ${detail}` : ''}`);
+        notifyUser(ex.__owner, `Refund for ${ex.booking}: ${r.status.toLowerCase()}.${detail ? ` ${detail}` : ''}`);
         const b = current.get(ex.booking);
         if (r.status === 'Succeeded' && b) {
-          ledger(b, 'Refund (demo)', ex.amount);
+          const paid = ex.approved ?? ex.amount;
+          ledger(b, 'Refund (demo)', paid);
           const { __id, __owner, __salon, __at, ...cur } = this.all('bookings').find((x) => x.id === b.id);
           const left = collected(b.id, this.all('ledger'));
-          this.put('bookings', cur.id, logged({ ...cur, payment: left > 0 ? 'Partially refunded' : 'Refunded' }, role, 'Refunded', `${ex.amount} SAR`), __salon, __owner);
+          this.put('bookings', cur.id, logged({ ...cur, payment: left > 0 ? 'Partially refunded' : 'Refunded' }, role, 'Refunded', `${paid} SAR`), __salon, __owner);
         }
       }
 

@@ -1,4 +1,5 @@
 // Beauty Beauty — zero-dependency server (Node 22+). Serves the app and a role-scoped JSON API.
+import { newSecret, matchStep } from './lib/totp.js';
 import { createServer } from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -104,12 +105,18 @@ export const server = createServer(async (req, res) => {
 
     if (req.method === 'POST' && url.pathname === '/api/login') {
       if (limited(ip)) return send(res, 429, { error: 'Too many attempts. Try again in a minute.' });
-      const { email, password } = await body(req, 10_000);
+      const { email, password, code } = await body(req, 10_000);
       const u = store.userByEmail(email || '');
       // Always run a hash comparison so timing does not reveal whether the account exists.
       const ok = checkPassword(String(password || ''), u?.pw || 'scrypt$00$00');
       if (!u || !ok) return send(res, 401, { error: 'Incorrect email or password.' });
       if (store.isDisabled(u.id)) return send(res, 403, { error: 'This account is disabled. Contact support.' });
+      const two = u.role === 'admin' ? store.getKv(`twostep:${u.id}`) : null;
+      if (two?.enabled) {
+        const step = matchStep(two.secret, code, two.used);
+        if (!step) return send(res, 401, { error: code ? 'That code is not right. Wait for the next one and try again.' : 'Enter the code from your authenticator app.', twoStep: true });
+        store.setKv(`twostep:${u.id}`, { ...two, used: step });
+      }
       if (u.role === 'admin') store.audit(u, 'Signed in', u.id);
       return send(res, 200, { ok: true, role: u.role }, 'application/json', { 'Set-Cookie': setCookie(cname(url), store.newSession(u.id), 30 * 86400) });
     }
@@ -138,6 +145,29 @@ export const server = createServer(async (req, res) => {
       let r;
       try { r = store.createAdminAccount(user, await body(req, 10_000)); } catch (e) { if (e.status) throw e; return send(res, 400, { error: e.message }); }
       return send(res, 200, { ok: true, ...r });
+    }
+    // Two-step sign-in is opt-in per admin. Turning it on needs the password, so a borrowed session cannot lock the owner out.
+    if (req.method === 'POST' && url.pathname === '/api/admin/two-step') {
+      if (user.role !== 'admin') return send(res, 403, { error: 'Admins only.' });
+      if (limited(ip)) return send(res, 429, { error: 'Too many attempts. Try again in a minute.' });
+      const { action, password, code } = await body(req, 2_000);
+      const key = `twostep:${user.id}`, two = store.getKv(key), account = store.userById(user.id);
+      if (action === 'start') {
+        if (two?.enabled) return send(res, 400, { error: 'Two-step sign-in is already on.' });
+        if (!checkPassword(String(password || ''), store.userByEmail(account.email).pw)) return send(res, 401, { error: 'That password is not right.' });
+        const secret = newSecret();
+        store.setKv(key, { secret, enabled: false, used: 0 });
+        return send(res, 200, { ok: true, secret, uri: `otpauth://totp/Beauty%20Beauty:${encodeURIComponent(account.email)}?secret=${secret}&issuer=Beauty%20Beauty` });
+      }
+      if (action === 'confirm' || action === 'disable') {
+        const step = two && matchStep(two.secret, code, two.used);
+        if (!step) return send(res, 401, { error: 'That code is not right.' });
+        const enabled = action === 'confirm';
+        store.setKv(key, enabled ? { ...two, enabled, used: step } : null);
+        store.audit(user, enabled ? 'Two-step sign-in turned on' : 'Two-step sign-in turned off', user.id);
+        return send(res, 200, { ok: true, enabled });
+      }
+      return send(res, 200, { ok: true, enabled: !!two?.enabled });
     }
     if (req.method === 'POST' && url.pathname === '/api/admin/customer-search') {
       const ids = store.customerSearch(user, (await body(req, 1_000)).q);

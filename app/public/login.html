@@ -15,6 +15,7 @@ label{display:block;font-size:12px;font-weight:700;margin:12px 0 4px}input{width
 <div class="reg"><label for="name">Name</label><input id="name" autocomplete="name"></div>
 <label for="email">Email</label><input id="email" type="email" autocomplete="email" required>
 <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" minlength="8" required>
+<div id="codebox" hidden><label for="code">Authenticator code</label><input id="code" inputmode="numeric" autocomplete="one-time-code" maxlength="7"></div>
 <button class="go" id="go" type="submit">Sign in</button><div id="err" role="alert"></div></form>
 <p style="margin-top:16px;font-size:12px">Salon and admin accounts are created by the platform team.</p>
 </main><script>
@@ -22,6 +23,6 @@ let reg=false;const $=s=>document.querySelector(s);
 function mode(r){reg=r;document.body.classList.toggle('mode-reg',r);$('#t-in').setAttribute('aria-selected',!r);$('#t-reg').setAttribute('aria-selected',r);$('#go').textContent=r?'Create account':'Sign in';$('#pw').autocomplete=r?'new-password':'current-password';$('#err').textContent=''}
 $('#t-in').onclick=()=>mode(false);$('#t-reg').onclick=()=>mode(true);
 $('#f').onsubmit=async e=>{e.preventDefault();$('#go').disabled=true;$('#err').textContent='';
- try{const r=await fetch(reg?'/api/register':'/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:$('#name').value,email:$('#email').value,password:$('#pw').value})});const j=await r.json();
- if(!r.ok){$('#err').textContent=j.error||'Something went wrong.';$('#go').disabled=false;return}location.href='/'}catch{$('#err').textContent='Network problem. Try again.';$('#go').disabled=false}};
+ try{const r=await fetch(reg?'/api/register':'/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:$('#name').value,email:$('#email').value,password:$('#pw').value,code:$('#code').value||undefined})});const j=await r.json();
+ if(!r.ok){if(j.twoStep){$('#codebox').hidden=false;$('#code').focus()}$('#err').textContent=j.error||'Something went wrong.';$('#go').disabled=false;return}location.href='/'}catch{$('#err').textContent='Network problem. Try again.';$('#go').disabled=false}};
 </script></body></html>

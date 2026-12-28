@@ -5,7 +5,7 @@ One row per requirement area. The document's scenario bullets sit under these ar
 Area IDs (CA-, SA-, AD-, AC-, EL-) follow the document's headings. BB-, AI- and EVAL- IDs are the document's own.
 
 The root GitHub Pages demo is generated from this app (`npm run build:pages`); it has no sign-in or real server. Payments are simulated and nothing here was tested against real providers.
-Last verified with `npm test` (59 tests), which runs the 309 AI evaluation cases (300 original, 9 booking states). Existing rows are not each backed by a dedicated test.
+Last verified with `npm test` (61 tests), which runs the 309 AI evaluation cases (300 original, 9 booking states). Existing rows are not each backed by a dedicated test.
 
 ## Summary
 
@@ -14,11 +14,11 @@ Last verified with `npm test` (59 tests), which runs the 309 AI evaluation cases
 | Non-negotiable product rules (priority P0) | 19 | 1 | 0 | 20 |
 | Customer app | 34 | 15 | 4 | 53 |
 | Salon app | 44 | 21 | 4 | 69 |
-| Admin dashboard | 35 | 32 | 8 | 75 |
+| Admin dashboard | 37 | 30 | 8 | 75 |
 | AI Concierge | 18 | 27 | 1 | 46 |
 | AI Evaluation Lab | 13 | 28 | 1 | 42 |
 | AI acceptance rules | 23 | 6 | 1 | 30 |
-| **All** | 186 | 130 | 19 | 335 |
+| **All** | 188 | 128 | 19 | 335 |
 
 ## Deferred
 
@@ -234,8 +234,8 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | AD-F7 | Discrepancies | Partial | Completed bookings are checked against money records |
 | AD-G1 | Refund requests | Existing | Reviewed step by step |
 | AD-G2 | Disputes | Partial | Cases linked to a booking; no card disputes |
-| AD-G3 | Booking and payment history | Partial | Ledger rows per booking |
-| AD-G4 | Decisions | Partial | Approve or reject a refund |
+| AD-G3 | Booking and payment history | Existing | Admin booking view joins booking history, ledger rows and refund steps in one timeline; payments are simulated (T60) |
+| AD-G4 | Decisions | Existing | Approve all or part of a refund, or reject it, with a required note; payments are simulated (T60) |
 | AD-G5 | Resolution record | Existing | A resolution is required and stored |
 | AD-H1 | Marketplace settings | Partial | Commission, cancel hours, deposit |
 | AD-H2 | Categories and taxonomy | Partial | Add categories; no rename or merge |
@@ -254,7 +254,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | AD-I7 | Link to Evaluation Lab | Existing |  |
 | AD-J1 | Admin accounts | Existing | Owner creates admin accounts |
 | AD-J2 | Roles and permissions | Existing | Four fixed roles |
-| AD-J3 | Security settings | Partial | Roles and account disabling; no two-step sign-in |
+| AD-J3 | Security settings | Partial | Roles, account disabling and opt-in two-step sign-in with an authenticator app (T61) |
 | AD-J4 | Admin activity | Existing | Audit log screen |
 | AD-J5 | Audit history | Partial | Searchable log |
 | AD-J6 | Important platform changes | Existing | Policy, category and status changes are logged |
@@ -411,11 +411,11 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 
 | Blocker | Areas |
 |---|---|
-| Code | 75 |
+| Code | 73 |
 | Data model | 8 |
 | External provider | 13 |
-| Product decision | 26 |
-| Security | 8 |
+| Product decision | 27 |
+| Security | 7 |
 
 | ID | State | Blocker | Evidence | Next action |
 |---|---|---|---|---|
@@ -471,8 +471,6 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | AD-F2 | Simulated | External provider | T13 | Same as AD-F1. |
 | AD-F7 | Simulated | Code | T20 | Report ledger mismatches in a reconciliation view. |
 | AD-G2 | Simulated | External provider | T19 | Card disputes need a gateway. |
-| AD-G3 | Simulated | Code | T16 | Join booking history and ledger rows in one timeline. |
-| AD-G4 | Simulated | Code | T20 | Add partial approval and a required decision note. |
 | AD-H1 | Works, with a gap | Code | T29 | Group every marketplace setting on one screen with history. |
 | AD-H2 | Works, with a gap | Code | T21 | Add rename and merge for categories. |
 | AD-H3 | Works, with a gap | Code | T16, T32 | Add a policy version list with effective dates. |
@@ -486,7 +484,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | AD-I4 | Works, with a gap | Security | No test | Keep tools read-only until write actions are designed. |
 | AD-I5 | Blocked | Product decision | No test | There are no prompts until a model is chosen. |
 | AD-I6 | Works, with a gap | Code | T27 | Add filters and a review queue for feedback. |
-| AD-J3 | Works, with a gap | Security | T2, T25 | Add two-step sign-in for admins. |
+| AD-J3 | Works, with a gap | Product decision | T2, T25, T61 | Decide whether every admin must use two-step sign-in; add recovery codes. |
 | AD-J5 | Works, with a gap | Code | T33, T34 | Add paging, filters and export to the activity log. |
 | AC-A3 | Works, with a gap | Code | No test | Persist the session and show its history. |
 | AC-B1 | Simulated | Product decision | No test | Keyword rules until a model is chosen. |
@@ -602,3 +600,5 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 - T57: internal case notes are kept from the requester and the salon
 - T58: the admin issue queue finds payment and ledger problems
 - T59: admins can search customers by email or phone; nobody else can
+- T60: a refund decision needs a note and may approve part of the request
+- T61: an admin who turns on two-step sign-in needs a code to get in
