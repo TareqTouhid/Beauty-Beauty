@@ -337,4 +337,27 @@ test('a salon keeps private customer notes and can block online booking', async 
   assert.equal(S.clients.find((x) => x.key === mine.key).note, 'Prefers quiet');
   await s.put({ ...S, clients: S.clients.map((x) => ({ ...x, blocked: false })) });
 });
+
+test('AI feedback, authored cases, release approval and rollback are stored and checked', async () => {
+  const c = await login('customer@beautybeauty.test'); const C = await c.get();
+  await c.put({ ...C, feedback: { text: 'where is my booking', intent: 'status', helpful: false } });
+  const a = await login('admin@beautybeauty.test'); let A = await a.get();
+  assert.equal(A.feedbackLog[0].text, 'where is my booking');
+  assert.ok(!('name' in A.feedbackLog[0]));
+  const put = async (patch) => { const r = await a.put({ ...A, ...patch }); A = r.json.state; return r.json.errors; };
+  assert.deepEqual(await put({ newCase: { text: 'where is my booking', expected: 'status' } }), []);
+  assert.equal(A.evalCases.length, 1);
+  assert.ok((await put({ release: { action: 'approve' } })).some((e) => /gate/.test(e)));
+  const run = (variant, at) => ({ variant, at, scope: 'All', datasetVersion: 2, passed: 1, results: [{ id: 'E-001', pass: true }], gates: [{ name: 'x', pass: true }] });
+  await put({ evalRun: run('loose', 'a') }); assert.deepEqual(await put({ release: { action: 'approve' } }), []);
+  await put({ evalRun: run('grounded', 'b') }); assert.deepEqual(await put({ release: { action: 'approve' } }), []);
+  assert.equal(A.concierge.variant, 'grounded');
+  assert.deepEqual(await put({ release: { action: 'rollback' } }), []);
+  assert.equal(A.concierge.variant, 'loose');
+  await put({ review: { id: 'E-001', verdict: 'Disagree', note: 'check' }, conciergeEnabled: false });
+  assert.equal(A.evalReviews['E-001'].verdict, 'Disagree');
+  assert.equal((await c.get()).concierge.enabled, false);
+  assert.equal((await c.get()).feedbackLog, undefined);
+  await put({ conciergeEnabled: true });
+});
 test.after(() => server.close());

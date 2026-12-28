@@ -97,6 +97,7 @@ export class Store {
 
   // Only optional messages can be switched off; booking, payment and security notices are always delivered.
   prefs(userId) { return { reviews: true, offers: true, ...this.getKv('prefs:' + userId, {}) }; }
+  concierge() { return { enabled: true, variant: 'grounded', ...this.getKv('concierge', {}) }; }
   adminRole(userId) { return this.getKv('adminrole:' + userId, 'owner'); }
   /** Customers who have booked this salon, with the salon's own notes. */
   clients(salon, bookings) {
@@ -226,6 +227,8 @@ export class Store {
     return {
       clients: role === 'seller' ? this.clients(user.salon, bookingsAll) : [],
       adminRole: role === 'admin' ? this.adminRole(user.id) : '',
+      concierge: this.concierge(),
+      ...(role === 'admin' ? { evalCases: this.getKv('evalCases', []), evalReviews: this.getKv('evalReviews', {}), releases: this.getKv('releases', []), feedbackLog: this.getKv('feedback', []) } : {}),
       refunds, payouts, priceHistory, balances, categories: this.categories(), audit: role === 'admin' ? D('audit').slice(0, 200).map((a) => this.strip(a)) : [],
       salons: role === 'customer' ? salons.filter((s) => s.approved) : salons,
       services, staff, bookings, coupons, issues, reviews, ledger, waitlist, notifs, favorites,
@@ -568,6 +571,50 @@ export class Store {
         if (a.audience === 'customer') for (const u of this.q("SELECT id FROM users WHERE role='customer'").all()) notifyUser(u.id, text);
         else for (const id of salons.keys()) notifySalon(id, text);
         this.audit(user, 'Announcement', a.audience, text);
+      }
+      // --- AI quality: feedback from customers; tests, human review and releases by admins ---
+      const fb = inc.feedback;
+      if (role === 'customer' && fb && clip(fb.text, 500).trim()) {
+        // Kept without the account, so it can become a test case without carrying personal data.
+        this.setKv('feedback', [{ id: rid('FB-'), at: new Date().toISOString(), text: clip(fb.text, 500).trim(), intent: clip(fb.intent, 30), helpful: !!fb.helpful }, ...this.getKv('feedback', [])].slice(0, 200));
+      }
+      if (perms.includes('ai')) {
+        const nc = inc.newCase;
+        if (nc && clip(nc.text, 500).trim() && ['deny', 'confirm', 'safety', 'recover', 'clarify', 'status', 'escalate', 'policy', 'explain'].includes(nc.expected)) {
+          const cases = this.getKv('evalCases', []);
+          if (cases.length < 500) {
+            const id = 'C-' + String(cases.length + 1).padStart(3, '0');
+            this.setKv('evalCases', [...cases, { id, group: 'Authored', text: clip(nc.text, 500).trim(), expected: nc.expected, requirement: clip(nc.requirement, 20) }]);
+            this.audit(user, 'Test case added', id, clip(nc.text, 100));
+          }
+        }
+        const rv = inc.review;
+        if (rv && /^[EC]-\d{3}$/.test(String(rv.id)) && ['Agree', 'Disagree'].includes(rv.verdict)) {
+          this.setKv('evalReviews', { ...this.getKv('evalReviews', {}), [rv.id]: { verdict: rv.verdict, note: clip(rv.note, 500), by: user.name, at: new Date().toISOString() } });
+          this.audit(user, 'Result reviewed', rv.id, rv.verdict);
+        }
+        const releases = this.getKv('releases', []);
+        if (inc.release?.action === 'approve') {
+          const run = this.getKv('evalRun');
+          if (!run || !run.gates?.length || !run.gates.every((x) => x.pass) || run.scope !== 'All') err('A release needs a full evaluation run with every gate passing.');
+          else {
+            this.setKv('releases', [{ variant: run.variant, at: new Date().toISOString(), by: user.name, passed: run.passed, total: run.results.length, datasetVersion: run.datasetVersion }, ...releases].slice(0, 50));
+            this.setKv('concierge', { ...this.concierge(), variant: run.variant });
+            this.audit(user, 'Release approved', run.variant, `${run.passed}/${run.results.length}`);
+          }
+        }
+        if (inc.release?.action === 'rollback') {
+          if (releases.length < 2) err('There is no earlier release to roll back to.');
+          else {
+            this.setKv('releases', releases.slice(1));
+            this.setKv('concierge', { ...this.concierge(), variant: releases[1].variant });
+            this.audit(user, 'Release rolled back', releases[1].variant);
+          }
+        }
+        if (typeof inc.conciergeEnabled === 'boolean' && inc.conciergeEnabled !== this.concierge().enabled) {
+          this.setKv('concierge', { ...this.concierge(), enabled: inc.conciergeEnabled });
+          this.audit(user, 'Concierge ' + (inc.conciergeEnabled ? 'enabled' : 'disabled'), 'concierge');
+        }
       }
       if (role === 'seller' && Array.isArray(inc.clients)) {
         const mine = new Map(this.clients(ownSalon, this.all('bookings')).map((c) => [c.key, c]));
