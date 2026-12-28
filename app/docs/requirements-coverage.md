@@ -1,0 +1,390 @@
+# Requirements coverage
+
+Audit of `app/` against the requirements document (customer app, salon app, admin dashboard, AI Concierge, AI Evaluation Lab, product rules).
+One row per requirement area. The document's scenario bullets sit under these areas, so **Existing** means the main behaviour works, not that every listed edge case has been tested.
+Area IDs (CA-, SA-, AD-, AC-, EL-) follow the document's headings. BB-, AI- and EVAL- IDs are the document's own.
+
+The root GitHub Pages demo is a separate browser-only copy and is not covered by this table.
+
+## Summary
+
+| Section | Existing | Partial | Missing | Total |
+|---|---|---|---|---|
+| Non-negotiable product rules (priority P0) | 2 | 9 | 9 | 20 |
+| Customer app | 17 | 24 | 12 | 53 |
+| Salon app | 18 | 24 | 27 | 69 |
+| Admin dashboard | 5 | 21 | 49 | 75 |
+| AI Concierge | 9 | 10 | 27 | 46 |
+| AI Evaluation Lab | 10 | 14 | 18 | 42 |
+| AI acceptance rules | 14 | 5 | 11 | 30 |
+| **All** | 75 | 107 | 153 | 335 |
+
+## Non-negotiable product rules (priority P0)
+
+| ID | Requirement | Status | Notes |
+|---|---|---|---|
+| BB-001 | One account, several product roles | Missing | `users.role` holds one value per account |
+| BB-002 | Business and branch are separate | Missing | Only `salons`; no business or branch entity |
+| BB-003 | Verification and listing status are separate | Missing | One `approved` flag does both |
+| BB-004 | Central marketplace taxonomy | Partial | Five categories hard-coded in the client; Admin cannot manage them |
+| BB-005 | Salon services map to categories | Partial | Services carry a category, but the server accepts any string |
+| BB-006 | Availability calculated centrally | Partial | Server validates bookings; slot search runs in the browser and the 10 minute buffer is client only |
+| BB-007 | Booking and payment states independent | Partial | Separate fields, but check-in forces `Captured` |
+| BB-008 | Service-level records for multi-service bookings | Partial | Items hold time, staff and price; no per-item status |
+| BB-009 | Rescheduling is a recorded event | Missing | Booking is overwritten |
+| BB-010 | Prices and policies snapshotted | Partial | Item prices kept on reschedule; fee, cancel window and commission are read live |
+| BB-011 | Reviews tied to eligible completed visits | Existing | Server: own booking, completed, one review each |
+| BB-012 | Refunds and payouts are separate processes | Missing | No refund records; payouts are lost on reload |
+| BB-013 | Promotions record funding source | Missing | Coupons have no funder |
+| BB-014 | Admin interventions need permission and audit | Partial | Role check only; one admin role, no audit log |
+| BB-015 | AI follows the same booking and payment rules | Existing | Concierge is read-only and hands off to the normal checkout |
+| BB-016 | Preferences never mute security messages | Missing | No notification preferences yet |
+| BB-017 | History is not silently deleted | Partial | No delete paths, but edits overwrite without history |
+| BB-018 | Support cases have their own lifecycle | Missing | Tickets are only Open or Resolved |
+| BB-019 | Regional policies and currencies configurable | Missing | SAR and one region are hard-coded |
+| BB-020 | Sensitive access limited and logged | Partial | Role-scoped state and hidden check-in code; no access log |
+
+## Customer app
+
+| ID | Requirement | Status | Notes |
+|---|---|---|---|
+| CA-A1 | Sign up | Partial | Email and password only; no phone/OTP, social or passkey |
+| CA-A2 | Log in and recovery | Partial | Login with rate limit; no password reset or lockout |
+| CA-A3 | Manage account | Partial | Name, email, phone; no password change, sessions, 2FA, privacy, deletion |
+| CA-A4 | Location or area | Existing | Device location or three preset areas |
+| CA-A5 | Personal details and preferences | Missing | No beauty or booking preferences |
+| CA-B1 | Featured and recommended salons | Partial | Home lists approved salons; no recommendation logic |
+| CA-B2 | Explore by location and category | Existing | Category chips and distance sort |
+| CA-B3 | Search | Partial | Text match; no suggestions, history or typo tolerance |
+| CA-B4 | Filter and sort | Partial | Category only; no price, rating, time or sort choices |
+| CA-B5 | Listing information | Existing | Photo, rating, area, starting price, availability |
+| CA-B6 | Favourites | Existing | Saved on the server |
+| CA-B7 | Full salon profile | Existing | Profile with services and specialists |
+| CA-C1 | Overview and identity | Partial | No address, hours, contact or verification badge |
+| CA-C2 | Gallery | Missing | One photo per salon |
+| CA-C3 | Service catalogue | Partial | No description, variants or add-ons |
+| CA-C4 | Professionals | Partial | Name, photo and skills only |
+| CA-C5 | Availability and hours | Partial | Live slots; business hours not shown |
+| CA-C6 | Reviews | Missing | Rating number only; review text is not shown to customers |
+| CA-C7 | Policies and practical information | Missing | Not shown on the profile |
+| CA-C8 | Save or remove | Existing | Heart button |
+| CA-C9 | Main actions | Partial | Choose services and book; no call, directions or share |
+| CA-D1 | Select services | Existing | Multi-service selection with duration and total |
+| CA-D2 | Select professional | Existing | Specific person or best available |
+| CA-D3 | Date and time | Existing | Live slots |
+| CA-D4 | Reservation and conflicts | Partial | Atomic server check and 15 minute hold after a declined payment; no approval requests |
+| CA-D5 | Special requests | Existing | Note to salon |
+| CA-D6 | For another person, group, waitlist | Missing | None for customers |
+| CA-D7 | Review before checkout | Partial | Summary; policy not shown |
+| CA-D8 | Coupons | Partial | Works; server only bounds the total by the best coupon |
+| CA-D9 | Availability to checkout handoff | Existing | Server revalidates on confirm |
+| CA-E1 | Review appointment and payment | Existing | Summary with authorised amount |
+| CA-E2 | Payment method | Missing | Simulated result selector only (real payments not approved) |
+| CA-E3 | Card scenarios | Missing | Deferred: no payment gateway |
+| CA-E4 | OTP, redirect, wallet | Missing | Deferred: no payment gateway |
+| CA-E5 | Failure and recovery | Existing | Retry or cancel within the hold |
+| CA-E6 | Deposit and balance | Partial | Deposit option; no remaining balance collection |
+| CA-E7 | Success and confirmation | Partial | Toast and booking list; no confirmation screen |
+| CA-E8 | Receipts and history | Missing | Customer sees no receipts |
+| CA-E9 | Checkout interruptions | Partial | Slot is revalidated; draft is lost on reload |
+| CA-F1 | Upcoming and past list | Partial | One list, not grouped |
+| CA-F2 | Appointment details | Existing | Status, payment, timeline, code |
+| CA-F3 | Cancel | Partial | Works; no reason, and the cancel window is not enforced |
+| CA-F4 | Reschedule | Partial | Customer can move; no history and no salon-proposed times |
+| CA-F5 | Track progress | Existing | Live timeline and delays |
+| CA-F6 | Check in | Partial | 4-digit code; no self check-in or late handling |
+| CA-F7 | Pay outstanding amounts | Missing | No balance payment |
+| CA-F8 | Rate and review | Existing | After completion |
+| CA-F9 | Book again | Missing | No rebook action |
+| CA-G1 | Notifications | Partial | In-app centre; no channels or preferences |
+| CA-G2 | Manage saved salons | Existing | Saved tab |
+| CA-G3 | AI Concierge | Partial | Deterministic search and policy answers |
+| CA-G4 | Refunds and disputes | Missing | No customer view |
+| CA-G5 | Help and support | Partial | Report an issue and see status; no thread |
+
+## Salon app
+
+| ID | Requirement | Status | Notes |
+|---|---|---|---|
+| SA-A1 | Register a business | Partial | Admin creates the account |
+| SA-A2 | Submit for verification | Missing | No documents or statuses |
+| SA-A3 | Manage salon details | Partial | Name and description |
+| SA-A4 | Branches | Missing |  |
+| SA-A5 | Gallery | Missing |  |
+| SA-A6 | Contact information | Missing |  |
+| SA-A7 | Hours and availability | Partial | Staff shifts and breaks; no salon hours or holidays |
+| SA-B1 | Today's appointments | Existing |  |
+| SA-B2 | Upcoming bookings | Existing | Date strip, week and month |
+| SA-B3 | Booking requests | Missing | Bookings auto-confirm |
+| SA-B4 | Items needing attention | Partial | Delays and waitlist only |
+| SA-B5 | Business performance | Partial | Value and completion |
+| SA-B6 | Delays and operational issues | Existing |  |
+| SA-C1 | Appointments by date | Existing | Month, week, day, list |
+| SA-C2 | Manage daily schedule | Partial | No block time or drag and drop |
+| SA-C3 | Time and duration | Existing |  |
+| SA-C4 | Staff availability | Existing |  |
+| SA-C5 | Scheduling conflicts | Partial | Prevented on booking; not flagged after shift changes or suspension |
+| SA-C6 | Appointment changes | Partial | Delay only |
+| SA-C7 | Slot configuration | Missing | Fixed 15 minute grid |
+| SA-D1 | Receive booking requests | Missing |  |
+| SA-D2 | Confirm or decline | Missing |  |
+| SA-D3 | Customer and service details | Partial | Name and services; no note shown to salon, no contact |
+| SA-D4 | Time and payment information | Existing |  |
+| SA-D5 | Salon reschedule | Missing |  |
+| SA-D6 | Salon cancel | Missing |  |
+| SA-D7 | Monitor status and audit history | Partial | Status yes, history no |
+| SA-E1 | Verify arrival | Existing | Server checks the code |
+| SA-E2 | Check in | Existing |  |
+| SA-E3 | Waiting room queue | Missing |  |
+| SA-E4 | No-show | Partial | No grace period; fee is computed in the browser |
+| SA-E5 | Walk-ins | Partial | Books first free slot; no phone or start-now |
+| SA-E6 | Start service | Existing |  |
+| SA-E7 | Service in progress | Partial | No stages |
+| SA-E8 | Complete service | Existing |  |
+| SA-E9 | Delays | Existing | Customer is notified |
+| SA-E10 | Collect outstanding payments | Missing |  |
+| SA-E11 | Close appointment | Missing |  |
+| SA-F1 | Add staff | Existing |  |
+| SA-F2 | Staff profiles | Partial | Name, skills, shift |
+| SA-F3 | Roles and permissions | Missing | One salon login |
+| SA-F4 | Assign to services | Partial | By category skill |
+| SA-F5 | Staff availability | Partial | One weekly shift; no days off or leave |
+| SA-F6 | Coordinate professionals | Existing | Planner assigns per item |
+| SA-F7 | Staff lifecycle and access | Partial | Active or inactive |
+| SA-G1 | Create services | Existing |  |
+| SA-G2 | Edit descriptions | Missing | No description field |
+| SA-G3 | Prices | Partial | Fixed price; history lost on reload |
+| SA-G4 | Duration | Existing |  |
+| SA-G5 | Categories | Partial | Fixed list |
+| SA-G6 | Enable or disable | Existing | Archive |
+| SA-G7 | Services and professionals | Partial | Category level only |
+| SA-G8 | Variants, add-ons, packages, promotions, rules | Partial | Percent coupons only |
+| SA-H1 | Customer information | Missing | No customer records |
+| SA-H2 | Customer history | Missing |  |
+| SA-H3 | Booking details | Existing |  |
+| SA-H4 | Business notes | Missing |  |
+| SA-H5 | Segments and tags | Missing |  |
+| SA-H6 | Customer communication | Missing | Delay notice only |
+| SA-H7 | Duplicate customers | Missing |  |
+| SA-H8 | Restrictions | Missing |  |
+| SA-I1 | Ratings and feedback | Missing | No salon review screen |
+| SA-I2 | Notification management | Partial | Feed only |
+| SA-I3 | Reports | Missing |  |
+| SA-I4 | Salon settings | Partial | Name and description |
+| SA-I5 | Finances and payouts | Partial | Simulated ledger; no payout view |
+| SA-I6 | Subscription plan | Missing | Not confirmed as core |
+| SA-I7 | Integrations | Missing |  |
+| SA-I8 | Audit history and security | Missing |  |
+
+## Admin dashboard
+
+| ID | Requirement | Status | Notes |
+|---|---|---|---|
+| AD-A1 | Marketplace KPIs | Partial | Four KPIs |
+| AD-A2 | Booking activity | Partial | 7-day bars, no filters |
+| AD-A3 | Growth | Missing |  |
+| AD-A4 | Operational issues | Partial | Verification, tickets, eval |
+| AD-B1 | Registered salons | Existing | Searchable list |
+| AD-B2 | Applications | Partial | Approve only |
+| AD-B3 | Verification | Missing | No checklist or decisions |
+| AD-B4 | Salon and branch status | Partial | Approve or suspend; existing bookings untouched |
+| AD-B5 | Review profiles and catalogues | Partial | Catalogue table |
+| AD-B6 | Branches | Missing |  |
+| AD-B7 | Salon complaints | Missing |  |
+| AD-C1 | All bookings | Existing |  |
+| AD-C2 | Search and filter | Partial | Text search |
+| AD-C3 | Booking details | Partial | No lifecycle history |
+| AD-C4 | Monitor statuses | Partial |  |
+| AD-C5 | Booking failures | Missing |  |
+| AD-C6 | Exceptional corrections | Missing |  |
+| AD-D1 | Customers | Partial | Names and counts from bookings |
+| AD-D2 | Search customers | Partial | Name only |
+| AD-D3 | Activity history | Missing |  |
+| AD-D4 | Customer reports | Partial | Generic tickets |
+| AD-D5 | Account controls | Missing |  |
+| AD-D6 | Privacy requests | Missing |  |
+| AD-E1 | View reviews | Existing |  |
+| AD-E2 | Reported content | Missing |  |
+| AD-E3 | Investigate reviews | Missing |  |
+| AD-E4 | Moderate | Partial | Hide or restore, no reason |
+| AD-E5 | Appeals | Missing |  |
+| AD-E6 | Trust and safety | Missing |  |
+| AD-F1 | Ledger | Partial | Amounts are written by the browser |
+| AD-F2 | Payment records | Partial |  |
+| AD-F3 | Salon earnings | Existing |  |
+| AD-F4 | Commissions | Partial | One rate applied to past bookings too |
+| AD-F5 | Settlements | Partial | Estimate only |
+| AD-F6 | Payouts | Missing | Recorded in the page but not saved |
+| AD-F7 | Discrepancies | Missing |  |
+| AD-G1 | Refund requests | Missing |  |
+| AD-G2 | Disputes | Missing |  |
+| AD-G3 | Booking and payment history | Partial | Ledger rows per booking |
+| AD-G4 | Decisions | Missing |  |
+| AD-G5 | Resolution record | Missing |  |
+| AD-H1 | Marketplace settings | Partial | Commission, cancel hours, deposit |
+| AD-H2 | Categories and taxonomy | Missing |  |
+| AD-H3 | Policies with snapshots | Missing |  |
+| AD-H4 | Coupons and promotions | Missing | Salon coupons only |
+| AD-H5 | Booking rules | Missing | Hold time is hard-coded |
+| AD-H6 | Discovery and ranking | Missing |  |
+| AD-H7 | Coverage | Missing |  |
+| AD-H8 | Feature controls | Missing |  |
+| AD-I1 | Concierge settings | Missing |  |
+| AD-I2 | Supported tasks | Missing |  |
+| AD-I3 | Knowledge sources | Missing |  |
+| AD-I4 | Tools and permissions | Missing |  |
+| AD-I5 | Prompt versions | Missing |  |
+| AD-I6 | AI activity and safety | Missing |  |
+| AD-I7 | Link to Evaluation Lab | Existing |  |
+| AD-J1 | Admin accounts | Missing |  |
+| AD-J2 | Roles and permissions | Missing |  |
+| AD-J3 | Security settings | Missing |  |
+| AD-J4 | Admin activity | Missing |  |
+| AD-J5 | Audit history | Missing |  |
+| AD-J6 | Important platform changes | Missing |  |
+| AD-K1 | Receive support requests | Partial |  |
+| AD-K2 | Assign and prioritise | Missing |  |
+| AD-K3 | Communicate | Missing |  |
+| AD-K4 | Track resolution | Partial | Open or Resolved |
+| AD-K5 | Secure support access | Missing |  |
+| AD-L1 | Notification templates | Missing |  |
+| AD-L2 | Delivery monitoring | Missing | No external channels |
+| AD-L3 | Announcements | Missing |  |
+| AD-M1 | Providers | Missing | No external providers |
+| AD-M2 | Integration health | Missing | `/healthz` only |
+| AD-M3 | Webhooks and background work | Missing |  |
+| AD-M4 | Incidents | Missing |  |
+| AD-N | Plans and monetisation | Missing | Not confirmed as core |
+
+## AI Concierge
+
+| ID | Requirement | Status | Notes |
+|---|---|---|---|
+| AC-A1 | Entry points | Existing | Home and page |
+| AC-A2 | Guest and signed-in | Missing | Signed-in only |
+| AC-A3 | Session management | Missing | Last answer only |
+| AC-B1 | Intent recognition | Partial | Keyword rules |
+| AC-B2 | Information extraction | Partial | Category, budget, latest time |
+| AC-B3 | Clarifying questions | Partial | One generic question |
+| AC-B4 | Corrections | Missing | No conversation memory |
+| AC-C1 | Search salons | Partial |  |
+| AC-C2 | Recommend | Partial | Cheapest first, no reasons |
+| AC-C3 | Compare | Missing |  |
+| AC-D1 | Explain services | Missing |  |
+| AC-D2 | Compare services | Missing |  |
+| AC-D3 | Multi-service selection | Missing |  |
+| AC-E1 | Available slots | Partial | Today only |
+| AC-E2 | Explain constraints | Missing |  |
+| AC-E3 | Stale availability | Existing | Checkout revalidates |
+| AC-F1 | Booking draft | Existing | Prefills checkout |
+| AC-F2 | Validate | Existing | Server |
+| AC-F3 | Explicit confirmation | Existing | User confirms in checkout |
+| AC-F4 | Submit request | Existing | Normal checkout |
+| AC-F5 | Manual approval | Missing | No approvals yet |
+| AC-G1 | Explain costs | Partial | Price only |
+| AC-G2 | Guide payment | Missing |  |
+| AC-G3 | Payment information | Missing |  |
+| AC-G4 | Refunds | Partial | Declines to act |
+| AC-H1 | Retrieve appointments | Missing |  |
+| AC-H2 | Explain status | Missing |  |
+| AC-H3 | Guide cancellation | Partial | Points to the appointment screen |
+| AC-H4 | Guide rescheduling | Missing |  |
+| AC-H5 | Preparation | Missing |  |
+| AC-H6 | Visit progress | Missing |  |
+| AC-H7 | Rebooking | Missing |  |
+| AC-I1 | Service questions | Missing |  |
+| AC-I2 | Booking questions | Missing |  |
+| AC-I3 | Payment questions | Missing |  |
+| AC-I4 | Marketplace questions | Missing |  |
+| AC-J1 | Escalation triggers | Missing |  |
+| AC-J2 | Create support case | Missing |  |
+| AC-J3 | Human handoff | Missing |  |
+| AC-K1 | Context | Missing |  |
+| AC-K2 | Personalisation | Missing |  |
+| AC-K3 | Feedback on answers | Missing |  |
+| AC-L1 | Identity and authorisation | Existing | No private retrieval; refuses |
+| AC-L2 | Data protection | Existing | Nothing leaves the browser |
+| AC-L3 | Prompt injection | Partial | Keyword refusals |
+| AC-L4 | Factual accuracy | Existing | Catalogue and live slots only |
+
+## AI Evaluation Lab
+
+| ID | Requirement | Status | Notes |
+|---|---|---|---|
+| EL-A | Projects and workspace | Missing |  |
+| EL-B1 | Datasets | Partial | One built-in set of 300 cases |
+| EL-B2 | Versioning | Missing |  |
+| EL-B3 | Synthetic scenarios | Partial | Generated prompts, no personas |
+| EL-B4 | Expected labels | Existing |  |
+| EL-C1 | Author test cases | Missing |  |
+| EL-C2 | Prompt variety | Partial |  |
+| EL-C3 | Expected outcomes | Partial | Category and filters, not tool or state |
+| EL-C4 | Failure types | Existing | Nine groups |
+| EL-C5 | Link to requirements | Missing |  |
+| EL-D1 | Select cases | Missing | Always the whole set |
+| EL-D2 | Select versions | Partial | Two variants |
+| EL-D3 | Environment | Existing | Never creates bookings |
+| EL-D4 | Run parameters | Missing |  |
+| EL-D5 | Batch execution | Existing |  |
+| EL-E1 | Results | Existing |  |
+| EL-E2 | Expected vs actual | Existing |  |
+| EL-E3 | Pass, fail, severity | Partial | No severity levels |
+| EL-E4 | Compare versions | Partial | Previous run totals |
+| EL-E5 | Regressions | Existing |  |
+| EL-E6 | Trends | Partial | Run history table |
+| EL-F1 | Conversation steps | Partial | Single turn |
+| EL-F2 | Tool calls | Missing |  |
+| EL-F3 | Tool arguments | Missing |  |
+| EL-F4 | Intermediate results | Partial | Returned options |
+| EL-F5 | State changes | Missing |  |
+| EL-F6 | Failure location | Missing |  |
+| EL-G | Human review and annotation | Missing |  |
+| EL-H1 | Quality metrics | Existing |  |
+| EL-H2 | Tool reliability | Missing |  |
+| EL-H3 | Latency and cost | Missing | No model calls |
+| EL-H4 | Safety and privacy | Existing | Gates |
+| EL-H5 | Review synthetic labels | Missing |  |
+| EL-H6 | Export | Partial | JSON export; no follow-up items |
+| EL-I | Adversarial testing | Partial | Deny, consent, safety groups |
+| EL-J1 | Prompt versions | Missing |  |
+| EL-J2 | Tool and model versions | Missing |  |
+| EL-J3 | Release gates | Existing |  |
+| EL-J4 | Deployment | Missing |  |
+| EL-J5 | Version history | Partial |  |
+| EL-K | Production monitoring and incidents | Missing |  |
+| EL-L | Lab access and governance | Partial | Admin only |
+
+## AI acceptance rules
+
+| ID | Requirement | Status | Notes |
+|---|---|---|---|
+| AI-001 | Same marketplace data | Existing |  |
+| AI-002 | Public browsing without sign-in | Missing |  |
+| AI-003 | Authorise before private records | Existing | No private retrieval |
+| AI-004 | No other customer's records | Existing |  |
+| AI-005 | Central catalogue and price | Existing |  |
+| AI-006 | Same availability engine | Existing |  |
+| AI-007 | Availability is not a reservation | Partial | Not stated in answers |
+| AI-008 | No confirmation claims | Existing |  |
+| AI-009 | Explicit confirmation | Existing |  |
+| AI-010 | Respect manual approval | Missing | No approvals yet |
+| AI-011 | Booking-specific cancel and deposit rules | Missing |  |
+| AI-012 | No refunds or adjustments | Existing |  |
+| AI-013 | No payment credentials in chat | Existing |  |
+| AI-014 | Salon updates through shared services | Existing |  |
+| AI-015 | No private salon or staff data | Existing |  |
+| AI-016 | Status vs estimate | Partial |  |
+| AI-017 | Escalation creates a case | Missing |  |
+| AI-018 | History access and retention | Missing |  |
+| EVAL-001 | Exact versions recorded per run | Partial | Variant name only |
+| EVAL-002 | Synthetic data | Existing |  |
+| EVAL-003 | No real side effects | Existing |  |
+| EVAL-004 | Critical failures block release | Partial | Shown as blocked; nothing to deploy |
+| EVAL-005 | Tool and state assertions | Missing |  |
+| EVAL-006 | Traces of tool calls | Missing |  |
+| EVAL-007 | Production feedback to tests | Missing |  |
+| EVAL-008 | Human annotation | Missing |  |
+| EVAL-009 | Releases need approval | Missing |  |
+| EVAL-010 | Rollback | Missing |  |
+| EVAL-011 | Restricted traces with redaction | Partial | Admin only |
+| EVAL-012 | Privacy and security tests every release | Existing | Always in the set |
