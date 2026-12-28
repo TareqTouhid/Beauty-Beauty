@@ -17,6 +17,9 @@ const clip = (s, n) => String(s ?? '').slice(0, n);
 const clientKey = (salon, userId) => createHash('sha256').update(salon + ':' + userId).digest('hex').slice(0, 16);
 const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
 const hhmm = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+/** "field: before → after" for every field that differs, or '' when nothing changed. */
+const changes = (old, next) => Object.keys(next).filter((k) => JSON.stringify(old?.[k]) !== JSON.stringify(next[k]))
+  .map((k) => `${k}: ${old ? JSON.stringify(old[k]) ?? 'unset' : 'new'} → ${JSON.stringify(next[k])}`).join('; ');
 /** Appends to a booking's history. Only the server writes history; clients cannot edit it. */
 const logged = (booking, by, type, detail = '') => ({ ...booking, history: [...(booking.history || []), { at: new Date().toISOString(), by, type, detail }] });
 
@@ -70,6 +73,8 @@ export class Store {
       o = { ...o };
       const owner = o.owner === 'demo' ? 'u-customer' : null;
       delete o.owner;
+      // Every booking carries the terms it was made under, so later policy changes do not rewrite history.
+      o.policy ||= { cancelHours: SEED.settings.cancelHours, fee: SEED.settings.deposit, commission: SEED.settings.commission };
       put('bookings', o, o.salon, owner);
     });
     SEED.coupons.forEach((o) => this.put('coupons', `${o.salon}:${o.code}`, o, o.salon));
@@ -131,6 +136,20 @@ export class Store {
     this.setKv('adminrole:' + id, adminRole);
     this.audit(actor, 'Admin account created', id, adminRole);
     return { email, password };
+  }
+  /** Records that a salon or admin user opened a record with personal data. False when they cannot see it. */
+  recordAccess(user, kind, id) {
+    id = clip(id, 40);
+    if (user.role !== 'seller' && user.role !== 'admin') return false;
+    const admin = user.role === 'admin';
+    const ok = kind === 'booking' ? this.all('bookings').some((b) => b.id === id && (admin || b.salon === user.salon))
+      : kind === 'case' ? this.all('issues').some((i) => i.id === id && (admin || i.__salon === user.salon || i.salon === user.salon))
+        : kind === 'client' ? !admin && this.clients(user.salon, this.all('bookings')).some((c) => c.key === id)
+          : kind === 'account' ? admin && this.accounts([]).some((a) => a.id === id) : false;
+    if (!ok) return false;
+    const key = rid('V-', 10);
+    this.put('access', key, { id: key, at: new Date().toISOString(), actor: user.name, role: user.role, action: `Viewed ${kind}`, target: id }, user.salon || null, user.id);
+    return true;
   }
   categories() { return this.getKv('categories', DEFAULT_CATEGORIES); }
   /** Append-only record of privileged actions. Nothing in the API can edit or delete it. */
@@ -238,7 +257,8 @@ export class Store {
       adminRole: role === 'admin' ? this.adminRole(user.id) : '',
       concierge: this.concierge(),
       ...(role === 'admin' ? { evalCases: this.getKv('evalCases', []), evalReviews: this.getKv('evalReviews', {}), releases: this.getKv('releases', []), feedbackLog: this.getKv('feedback', []), accounts: this.accounts(bookingsAll), failures: this.getKv('failures', []) } : {}),
-      refunds, payouts, priceHistory, balances, categories: this.categories(), audit: role === 'customer' ? [] : D('audit').filter((a) => role === 'admin' || a.__salon === user.salon).slice(0, 200).map((a) => this.strip(a)),
+      refunds, payouts, priceHistory, balances, categories: this.categories(), accessLog: role === 'customer' ? [] : D('access').filter((a) => role === 'admin' || a.__salon === user.salon).slice(0, 200).map((a) => this.strip(a)),
+      audit: role === 'customer' ? [] : D('audit').filter((a) => role === 'admin' || a.__salon === user.salon).slice(0, 200).map((a) => this.strip(a)),
       salons: role === 'customer' ? salons.filter((s) => s.approved) : salons,
       services, staff, bookings, coupons, issues, reviews, ledger, waitlist, notifs, favorites,
       profile: { name: user.name, email: user.email, phone: user.phone || '', prefs: this.prefs(user.id) },
@@ -269,6 +289,15 @@ export class Store {
       const settings = this.getKv('settings', SEED.settings);
       const currentPolicy = { cancelHours: settings.cancelHours, fee: settings.deposit, commission: settings.commission };
       // Money records are written by the server only.
+      const round2 = (n) => Math.round(n * 100) / 100;
+      /** The part of an online authorisation that has not been captured yet. */
+      const heldAmount = (b, online) => {
+        if (!online || !['Checked in', 'In service', 'Completed'].includes(b.status) || !['Authorized', 'Deposit authorized', 'Deposit captured'].includes(b.payment)) return 0;
+        const rows = this.all('ledger');
+        if (rows.some((l) => l.booking === b.id && l.type === 'Capture (demo)')) return 0;
+        return Math.max(0, Math.min(b.deposit ?? b.total, round2(b.total - collected(b.id, rows))));
+      };
+      const settled = (b) => (collected(b.id, this.all('ledger')) >= b.total ? 'Captured' : 'Deposit captured');
       const ledger = (b, type, amount) => { const id = 'TX-' + rid('', 7); this.put('ledger', id, { id, booking: b.id, type, amount, date: TODAY }, b.salon); };
 
       // --- bookings (the critical path) ---
@@ -324,10 +353,11 @@ export class Store {
           }
         } else if (role === 'customer' && __owner === user.id) {
           if (raw.payBalance && ['Confirmed', 'Checked in', 'In service'].includes(cur.status)) {
-            const due = Math.round((cur.total - (cur.status === 'Confirmed' ? cur.deposit ?? cur.total : collected(cur.id, this.all('ledger')))) * 100) / 100;
+            const covered = cur.status === 'Confirmed' ? cur.deposit ?? cur.total : collected(cur.id, this.all('ledger')) + heldAmount(cur, true);
+            const due = round2(cur.total - covered);
             if (due > 0) {
               if (cur.status === 'Confirmed') { ledger(cur, 'Authorization (demo)', due); next = logged({ ...next, deposit: cur.total, payment: 'Authorized' }, role, 'Balance paid', `${due}`); }
-              else { ledger(cur, 'Capture balance (demo)', due); next = logged({ ...next, payment: 'Captured' }, role, 'Balance paid', `${due}`); }
+              else { ledger(cur, 'Capture balance (demo)', due); next = logged({ ...next, payment: settled(cur) }, role, 'Balance paid', `${due}`); }
               changed = true;
             }
           }
@@ -349,6 +379,21 @@ export class Store {
         } else if (role === 'seller' && cur.salon === ownSalon) {
           const reason = clip(raw.reason, 300).trim();
           const online = !!__owner;
+          if (Array.isArray(raw.items) && ['Checked in', 'In service'].includes(cur.status)) {
+            const STEP = { Waiting: 'In service', 'In service': 'Done' };
+            const moved = [];
+            const items = cur.items.map((i, k) => {
+              const want = raw.items[k]?.progress, have = i.progress || 'Waiting';
+              if (!want || want === have) return i;
+              if (STEP[have] !== want) { err('A service goes from waiting to in service to done.'); return i; }
+              moved.push(`${i.name}: ${want}`);
+              return { ...i, progress: want, [want === 'Done' ? 'doneAt' : 'startedAt']: new Date().toISOString() };
+            });
+            if (moved.length) {
+              next = logged({ ...next, items }, role, 'Service progress', moved.join(', ')); changed = true;
+              if (next.status === 'Checked in') { next = logged({ ...next, status: 'In service' }, role, 'In service'); notifyUser(__owner, `${cur.id}: In service`); }
+            }
+          }
           if (raw.status === 'Cancelled' && ['Confirmed', 'Requested'].includes(cur.status)) {
             if (!reason) err('Give a reason for cancelling.');
             else {
@@ -367,23 +412,32 @@ export class Store {
             }
           } else if (raw.status && raw.status !== cur.status) {
             const pay = SELLER_TRANSITIONS[cur.status]?.[raw.status];
-            const due = Math.max(0, Math.round((cur.total - collected(cur.id, this.all('ledger'))) * 100) / 100);
+            // What is still owed after whatever this same request captures or collects.
+            const due = Math.max(0, round2(cur.total - collected(cur.id, this.all('ledger'))));
+            const held = heldAmount(cur, online);
+            const left = round2(due - (raw.capture ? held : 0) - (raw.collect ? due - held : 0));
             if (pay === undefined) err('That status change is not allowed.');
             else if (raw.status === 'Declined' && !reason) err('Give a reason for declining.');
-            else if (raw.status === 'Completed' && due > 0 && !raw.collect) err('Collect the outstanding balance before closing the appointment.');
+            else if (raw.status === 'Completed' && left > 0) err('Collect the outstanding balance before closing the appointment.');
+            else if (raw.status === 'Completed' && next.items.length > 1 && next.items.some((i) => i.progress !== 'Done')) err('Mark every service as done before closing the appointment.');
             else if (cur.status === 'Confirmed' && raw.status === 'Checked in' && String(raw.checkCode ?? '') !== String(cur.code)) err('Incorrect verification code.');
             else {
               next = logged({ ...next, status: raw.status }, role, raw.status); if (pay) next.payment = pay; changed = true;
               const paid = online ? cur.deposit ?? cur.total : 0;
-              if (raw.status === 'Checked in') { if (paid > 0) ledger(cur, 'Capture (demo)', paid); next.payment = paid >= cur.total ? 'Captured' : paid > 0 ? 'Deposit captured' : cur.payment; }
+              if (raw.status === 'Completed') next.items = next.items.map((i) => (i.progress === 'Done' ? i : { ...i, progress: 'Done', doneAt: new Date().toISOString() }));
               if (raw.status === 'Declined') { next.reason = reason; if (online) ledger(cur, 'Release (demo)', paid); }
               if (raw.status === 'No-show') { const fee = Math.min(paid, (cur.policy || currentPolicy).fee); next.fee = fee; if (fee) ledger(cur, 'No-show fee (demo)', fee); }
               notifyUser(__owner, `${cur.id}: ${raw.status}${next.reason ? ` (${next.reason})` : ''}`);
               if (raw.status === 'Completed') notifyUser(__owner, `How was your visit? You can review ${cur.id}.`, 'reviews'); }
           }
-          if (raw.collect && ['Checked in', 'In service', 'Completed'].includes(next.status)) {
-            const due = Math.round((cur.total - collected(cur.id, this.all('ledger'))) * 100) / 100;
-            if (due > 0 && cur.status !== 'Completed') { ledger(cur, 'Collected at salon (demo)', due); next = logged({ ...next, payment: 'Captured' }, role, 'Balance collected', `${due}`); changed = true; }
+          // Money is separate from attendance: capture takes the online hold, collect takes the rest at the desk.
+          if (cur.status !== 'Completed' && ['Checked in', 'In service', 'Completed'].includes(next.status)) {
+            const held = heldAmount(cur, online);
+            if (raw.capture && held > 0) { ledger(cur, 'Capture (demo)', held); next = logged({ ...next, payment: settled(cur) }, role, 'Payment captured', `${held}`); changed = true; }
+            if (raw.collect) {
+              const due = round2(cur.total - collected(cur.id, this.all('ledger')) - heldAmount(cur, online));
+              if (due > 0) { ledger(cur, 'Collected at salon (demo)', due); next = logged({ ...next, payment: settled(cur) }, role, 'Balance collected', `${due}`); changed = true; }
+            }
           }
           if (isNum(raw.delay) && raw.delay !== cur.delay && raw.delay >= 0 && raw.delay <= 120 && isLive(next)) {
             next = logged({ ...next, delay: Math.round(raw.delay) }, role, 'Delay', `${Math.round(raw.delay)} min`); changed = true;
@@ -419,9 +473,8 @@ export class Store {
         const about = clip(s.description ?? old?.description, 300).trim(); if (about) n.description = about;
         if (old && JSON.stringify(this.strip(old)) === JSON.stringify(n)) continue;
         this.put('services', n.id, n, n.salon);
-        if (role === 'seller') this.audit(user, 'Service changed', n.id, `${n.name}: ${n.price} SAR`);
         if (old && old.price !== n.price) { const id = rid('PH-', 8); this.put('pricehistory', id, { id, salon: n.salon, service: n.name, old: old.price, new: n.price, date: TODAY }, n.salon); }
-        if (role === 'admin') this.audit(user, 'Service changed', n.id, `${n.name}: ${n.price} SAR, ${n.active ? 'active' : 'archived'}`);
+        this.audit(user, 'Service changed', n.id, `${n.name}. ${changes(old && this.strip(old), n)}`);
       }
       const minOK = (x) => isNum(x) && x >= 0 && x <= 1440;
       for (const s of list('staff')) {
@@ -430,7 +483,8 @@ export class Store {
         if (old && old.salon !== s.salon) continue;
         if (!(minOK(s.start) && minOK(s.end) && s.start < s.end && minOK(s.breakStart) && minOK(s.breakEnd) && Array.isArray(s.skills) && typeof s.name === 'string' && s.name.trim())) { err('Invalid staff details.'); continue; }
         const n = { id: s.id, salon: s.salon, name: clip(s.name, 80), photo: clip(s.photo || old?.photo || 'portrait1', 20), skills: s.skills.filter((x) => this.categories().includes(x)), start: s.start, end: s.end, breakStart: s.breakStart, breakEnd: s.breakEnd, active: !!s.active };
-        if (!old || JSON.stringify(this.strip(old)) !== JSON.stringify(n)) this.put('staff', n.id, n, n.salon);
+        const diff = changes(old && this.strip(old), n);
+        if (diff) { this.put('staff', n.id, n, n.salon); this.audit(user, 'Staff changed', n.id, `${n.name}. ${diff}`); }
       }
       for (const c of list('coupons')) {
         if (!c || !myCatalog(c) || !salons.has(c.salon) || !/^[A-Za-z0-9]{3,16}$/.test(String(c.code)) || !isNum(c.percent) || c.percent < 0 || c.percent > 100) continue;
@@ -438,7 +492,9 @@ export class Store {
         // Keyed by salon and code, so two salons can use the same code without overwriting each other.
         const old = coupons.find((x) => x.salon === c.salon && x.code === code);
         if (!old && c.active) for (const u of this.q('SELECT user_id FROM favorites WHERE salon_id=?').all(c.salon)) notifyUser(u.user_id, `${salons.get(c.salon).name} has a new offer: ${code}, ${c.percent}% off.`, 'offers');
-        this.put('coupons', old ? old.__id : `${c.salon}:${code}`, { code, percent: c.percent, active: !!c.active, salon: c.salon }, c.salon);
+        const n = { code, percent: c.percent, active: !!c.active, salon: c.salon };
+        const diff = changes(old && this.strip(old), n);
+        if (diff) { this.put('coupons', old ? old.__id : `${c.salon}:${code}`, n, c.salon); this.audit(user, 'Coupon changed', code, diff); }
       }
       for (const s of list('salons')) {
         const old = salons.get(s?.id);
@@ -477,7 +533,8 @@ export class Store {
           if (Array.isArray(s.closedDays)) next.closedDays = [...new Set(s.closedDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].slice(0, 6);
         }
         else continue;
-        if (JSON.stringify(next) !== JSON.stringify(before)) this.put('salons', old.id, next, null);
+        const diff = changes(before, next);
+        if (diff) { this.put('salons', old.id, next, null); this.audit(user, 'Salon changed', old.id, diff); }
       }
 
       // --- reviews / issues / waitlist / notifications / favourites / profile / settings ---
@@ -700,7 +757,10 @@ export class Store {
           if (Number.isInteger(s.bufferMin) && s.bufferMin >= 0 && s.bufferMin <= 60) n.bufferMin = s.bufferMin;
           if (Number.isInteger(s.maxDays) && s.maxDays >= 1 && s.maxDays <= 365) n.maxDays = s.maxDays;
           if (typeof s.region === 'string' && s.region.trim()) n.region = clip(s.region, 60).trim();
-          if (JSON.stringify(n) !== JSON.stringify(settings)) { this.setKv('settings', n); this.audit(user, 'Policy changed', 'settings', `${JSON.stringify(settings)} to ${JSON.stringify(n)}`); }
+          if (JSON.stringify(n) !== JSON.stringify(settings)) {
+            // Bookings stored before terms were recorded keep the terms in force until this change.
+            for (const b of this.all('bookings')) if (!b.policy) this.put('bookings', b.__id, { ...this.strip(b), policy: { cancelHours: settings.cancelHours, fee: settings.deposit, commission: settings.commission } }, b.__salon, b.__owner);
+            this.setKv('settings', n); this.audit(user, 'Policy changed', 'settings', `${JSON.stringify(settings)} to ${JSON.stringify(n)}`); }
         }
         if (inc.evalRun && typeof inc.evalRun === 'object' && Array.isArray(inc.evalRun.results) && JSON.stringify(inc.evalRun).length < 600000) {
           const prev = this.getKv('evalRun');

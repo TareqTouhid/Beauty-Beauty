@@ -54,6 +54,7 @@ function handle(url, init) {
       out = reply(200, { ok: errors.length === 0, errors, state: store.stateFor(user) });
       commit(store); broadcast(tab);
     }
+    if (method === 'POST' && path === '/api/access') { const r = body(); out = store.recordAccess(user, r.kind, r.id) ? reply(200, { ok: true }) : reply(403, { error: 'Not allowed.' }); }
     if (method === 'POST' && (path === '/api/admin/salon-accounts' || path === '/api/admin/accounts')) {
       if (user.role !== 'admin') return reply(403, { error: 'Admins only.' });
       if (path === '/api/admin/salon-accounts' && !['owner', 'moderator'].includes(store.adminRole(user.id))) return reply(403, { error: 'Your admin role cannot create salon accounts.' });

@@ -137,6 +137,10 @@ export const server = createServer(async (req, res) => {
       try { r = store.createAdminAccount(user, await body(req, 10_000)); } catch (e) { if (e.status) throw e; return send(res, 400, { error: e.message }); }
       return send(res, 200, { ok: true, ...r });
     }
+    if (req.method === 'POST' && url.pathname === '/api/access') {
+      const r = await body(req, 1_000);
+      return store.recordAccess(user, r.kind, r.id) ? send(res, 200, { ok: true }) : send(res, 403, { error: 'Not allowed.' });
+    }
     if (req.method === 'GET' && url.pathname === '/api/events') {
       if (clients.size >= 200) return send(res, 503, { error: 'Too many live connections.' });
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive', ...HEADERS });
