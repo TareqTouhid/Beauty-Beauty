@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync, copyFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { join, resolve } from 'node:path';
+import { browserRules } from '../lib/browser-rules.js';
 
 const APP = fileURLToPath(new URL('..', import.meta.url));
 const read = (p) => readFileSync(join(APP, p), 'utf8').replace(/\r\n/g, '\n');
@@ -33,6 +34,7 @@ function backend() {
 function appPage(kind, manifest) {
   let h = read('public/app.html');
   h = swap(h, '/*IMG_MANIFEST*/{}', JSON.stringify(manifest));
+  h = h.replace('/*BB_RULES*/', () => browserRules(read('lib/booking.js')));
   h = swap(h, 'url(/fonts/', 'url(fonts/', h.split('url(/fonts/').length - 1);
   h = swap(h, 'u=(w)=>`/img/${k}-${w}?v=${m.v}`', 'u=(w)=>`img/app/${k}-${w}.webp?v=${m.v}`');
   h = swap(h, "location.href=AS?'/simulator':'/login'", "location.href=AS?'simulator.html':'index.html'");

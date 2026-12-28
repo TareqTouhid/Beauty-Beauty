@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { validateBooking, isLive, cancellationFee, SELLER_TRANSITIONS } from './booking.js';
+import { validateBooking, listSlots, isLive, cancellationFee, SELLER_TRANSITIONS } from './booking.js';
 
 import { DEFAULT_CATEGORIES, VERIFICATION, LISTING, salonStatus, caseStatus, canMoveCase, REFUND_NEXT, PAYOUT_NEXT, collected, salonBalance, ADMIN_ROLES, MEMBER_ROLES } from './governance.js';
 
@@ -330,6 +330,22 @@ export class Store {
         if (__owner) this.put('notifs', rid('N'), { role: 'customer', text: `Your held time for ${b.id} expired because payment was not completed.`, read: false, user: __owner }, null, null, Date.now());
       }
     }
+  }
+
+  /** Bookable start times, computed here so that search and enforcement cannot disagree. Nothing is reserved. */
+  slots(user, { salon, services, date, staff = 'any', ignore = null }) {
+    this.expireHolds();
+    const none = { slots: [], reserved: false, asOf: new Date().toISOString() };
+    if (user.role === 'seller' && salon !== user.salon) return none;
+    const ids = String(services || '').split(',').filter(Boolean).slice(0, 8);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date))) return none;
+    const map = (c) => new Map(this.all(c).map((x) => [x.id, x]).reverse());
+    const salons = new Map(this.all('salons').map((s) => [s.id, { ...s, ...salonStatus(s) }]));
+    const bookings = this.all('bookings'), settings = this.getKv('settings', SEED.settings);
+    // Only the person or salon that holds a booking may ask for times as if it were not there.
+    const own = bookings.find((b) => b.id === ignore && (user.role === 'admin' || (user.role === 'seller' ? b.salon === user.salon : b.__owner === user.id)));
+    const ctx = { today: TODAY, services: map('services'), staff: map('staff'), salons, bookings, coupons: [], buffer: settings.bufferMin, maxDays: settings.maxDays };
+    return { ...none, slots: listSlots(ctx, { salon, services: ids, date, staff, ignore: own ? own.id : null }) };
   }
 
   // ---------- projection: server data -> the shape the UI expects ----------
