@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { validateBooking, listSlots, isLive, cancellationFee, SELLER_TRANSITIONS } from './booking.js';
+import { validateBooking, listSlots, isLive, cancellationFee, SELLER_TRANSITIONS, scheduleIssue, noShowOpen, LATE_GRACE_MIN } from './booking.js';
 
 import { DEFAULT_CATEGORIES, VERIFICATION, LISTING, salonStatus, caseStatus, canMoveCase, REFUND_NEXT, PAYOUT_NEXT, collected, salonBalance, ADMIN_ROLES, MEMBER_ROLES } from './governance.js';
 
@@ -361,6 +361,25 @@ export class Store {
     return { ...none, slots: listSlots(ctx, { salon, services: ids, date, staff, ignore: own ? own.id : null }) };
   }
 
+  /** Minutes since midnight where the marketplace is. BB_NOW_MIN pins it, the way BB_TODAY pins the date. */
+  nowMin() {
+    const pinned = globalThis.process?.env?.BB_NOW_MIN;
+    if (pinned) return Number(pinned);
+    const zone = this.getKv('settings', SEED.settings).timeZone || 'Asia/Riyadh';
+    const [h, m] = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date()).split(':').map(Number);
+    return h * 60 + m;
+  }
+  scheduleBooks() {
+    const map = (c) => new Map(this.all(c).map((x) => [x.id, x]));
+    return { services: map('services'), staff: map('staff'), salons: map('salons') };
+  }
+  /** Upcoming bookings that no longer fit their salon's hours or their professional's schedule. */
+  scheduleConflicts() {
+    const books = this.scheduleBooks();
+    return new Map(this.all('bookings').filter((b) => b.date >= TODAY && ['Confirmed', 'Requested'].includes(b.status))
+      .map((b) => [b.id, { salon: b.salon, issue: scheduleIssue(b, books) }]).filter(([, c]) => c.issue));
+  }
+
   // ---------- projection: server data -> the shape the UI expects ----------
   stateFor(user) {
     this.expireHolds();
@@ -368,13 +387,21 @@ export class Store {
     const D = (c) => this.all(c);
     const salons = D('salons').map((s) => ({ ...this.strip(s), ...salonStatus(s) })).reverse();
     const services = D('services').map((s) => this.strip(s)).reverse();
-    const staff = D('staff').map((s) => this.strip(s)).reverse();
+    // Why someone is away is for their own salon and the platform, not for customers or other salons.
+    const bare = (list) => list?.map(({ reason, ...x }) => x);
+    const staff = D('staff').map((s) => this.strip(s)).reverse()
+      .map((s) => (role === 'admin' || (role === 'seller' && s.salon === user.salon) ? s : { ...s, leave: bare(s.leave), blocks: bare(s.blocks) }));
+    const schedule = role === 'customer' ? null : this.scheduleBooks(), nowMin = this.nowMin();
     const bookingsAll = D('bookings');
     const mine = (b) => role === 'admin' || (role === 'seller' && b.salon === user.salon) || (role === 'customer' && b.__owner === me);
     const bookings = bookingsAll.filter((b) => role !== 'seller' || b.salon === user.salon).map((b) => {
       if (mine(b)) {
         const seen = { ...this.strip(b), ...(role === 'seller' ? { code: '' } : {}), owner: b.__owner === me ? 'demo' : b.__owner ? 'other' : 'walkin' };
-        if (role !== 'customer') { delete seen.note; delete seen.guest; } // returned by openRecord
+        if (role !== 'customer') {
+          delete seen.note; delete seen.guest; // returned by openRecord
+          if (b.date >= TODAY && ['Confirmed', 'Requested'].includes(b.status)) seen.conflict = scheduleIssue(b, schedule) || '';
+          if (b.status === 'Confirmed') seen.noShowOpen = noShowOpen(b, TODAY, nowMin);
+        }
         return seen;
       }
       // Other people's bookings: only the facts needed to compute availability.
@@ -405,6 +432,8 @@ export class Store {
     const can = (cap) => role !== 'seller' || MEMBER_ROLES[user.memberRole || 'owner'].includes(cap);
     return {
       workspace: this.workspace(user),
+      // A salon learns that one of its bookings has an open complaint, never what the customer wrote.
+      complaints: role === 'seller' ? D('issues').filter((i) => i.booking && i.__owner !== user.salon && !['Resolved', 'Closed'].includes(caseStatus(i.status)) && visBookingIds.has(i.booking)).map((i) => ({ id: i.id, booking: i.booking, status: caseStatus(i.status) })) : [],
       clients: role === 'seller' && can('clients') ? this.clients(user.salon, bookingsAll).map(({ note, noteHistory, ...c }) => c) : [],
       adminRole: role === 'admin' ? this.adminRole(user.id) : '',
       concierge: this.concierge(),
@@ -434,6 +463,7 @@ export class Store {
       const staff = new Map(this.all('staff').map((s) => [s.id, s]));
       const salons = new Map(this.all('salons').map((s) => [s.id, s]));
       const coupons = this.all('coupons');
+      const clashed = this.scheduleConflicts();
       const list = (k) => (Array.isArray(inc[k]) ? inc[k].slice(0, 2000) : []);
       const notifySalon = (salon, text) => this.put('notifs', rid('N'), { role: 'seller', text, read: false, salon }, null, null, Date.now());
       const notifyUser = (uid, text, optional) => uid && (!optional || this.prefs(uid)[optional]) && this.put('notifs', rid('N'), { role: 'customer', text, read: false, user: uid }, null, null, Date.now());
@@ -588,6 +618,7 @@ export class Store {
             else if (raw.status === 'Completed' && left > 0) err('Collect the outstanding balance before closing the appointment.');
             else if (raw.status === 'Completed' && next.items.length > 1 && next.items.some((i) => i.progress !== 'Done')) err('Mark every service as done before closing the appointment.');
             else if (cur.status === 'Confirmed' && raw.status === 'Checked in' && String(raw.checkCode ?? '') !== String(cur.code)) err('Incorrect verification code.');
+            else if (raw.status === 'No-show' && !noShowOpen(cur, TODAY, this.nowMin())) err(`A no-show can be recorded from ${LATE_GRACE_MIN} minutes after the start time.`);
             else {
               next = logged({ ...next, status: raw.status }, role, raw.status); if (pay) next.payment = pay; changed = true;
               const paid = online ? cur.deposit ?? cur.total : 0;
@@ -657,6 +688,15 @@ export class Store {
         if (old && old.salon !== s.salon) continue;
         if (!(minOK(s.start) && minOK(s.end) && s.start < s.end && minOK(s.breakStart) && minOK(s.breakEnd) && Array.isArray(s.skills) && typeof s.name === 'string' && s.name.trim())) { err('Invalid staff details.'); continue; }
         const n = { id: s.id, salon: s.salon, name: clip(s.name, 80), photo: clip(s.photo || old?.photo || 'portrait1', 20), skills: s.skills.filter((x) => this.categories().includes(x)), start: s.start, end: s.end, breakStart: s.breakStart, breakEnd: s.breakEnd, active: !!s.active };
+        // Individually assigned services, weekly days off, leave and blocked time. Left out means unchanged.
+        const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d);
+        const rows = (k) => (Array.isArray(s[k]) ? s[k].slice(0, 100) : old?.[k] || []);
+        const assigned = [...new Set(rows('services'))].filter((id) => this.all('services').some((x) => x.id === id && x.salon === n.salon));
+        const daysOff = [...new Set(rows('daysOff'))].filter((d) => Number.isInteger(d) && d >= 0 && d <= 6).sort();
+        const leave = rows('leave').filter((l) => l && isDate(l.from) && isDate(l.to) && l.from <= l.to).map((l) => ({ from: l.from, to: l.to, reason: clip(l.reason, 120) }));
+        const blocks = rows('blocks').filter((x) => x && isDate(x.date) && minOK(x.start) && minOK(x.end) && x.start < x.end).map((x) => ({ date: x.date, start: x.start, end: x.end, reason: clip(x.reason, 120) }));
+        if (leave.length !== rows('leave').length || blocks.length !== rows('blocks').length) { err('Check the dates and times for leave and blocked time.'); continue; }
+        for (const [k, v] of Object.entries({ services: assigned, daysOff, leave, blocks })) if (v.length || old?.[k]) n[k] = v;
         const diff = changes(old && this.strip(old), n);
         if (diff) { this.put('staff', n.id, n, n.salon); this.audit(user, 'Staff changed', n.id, `${n.name}. ${diff}`); }
       }
@@ -951,6 +991,8 @@ export class Store {
           this.setKv('evalRun', inc.evalRun);
         }
       }
+      // Tell a salon once when a change to hours or schedules leaves a booking that no longer fits.
+      for (const [id, c] of this.scheduleConflicts()) if (!clashed.has(id)) notifySalon(c.salon, `${id} no longer fits the schedule: ${c.issue}`);
       this.db.exec('COMMIT');
     } catch (e) {
       try { this.db.exec('ROLLBACK'); } catch {}

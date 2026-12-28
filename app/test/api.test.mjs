@@ -16,8 +16,10 @@ async function login(email) {
   return { cookie, get: () => call('GET', '/api/state').then((r) => r.json.state), put: (s) => call('PUT', '/api/state', s) };
 }
 const hm = (h, m = 0) => h * 60 + m;
+// Counted, not random: a repeated id would update an earlier booking instead of making a new one.
+let made = 0;
 const newBooking = (S, over = {}) => ({
-  id: 'BB-TEST' + Math.floor(Math.random() * 1e4), salon: 's1', owner: 'demo', date: '2027-01-26', start: hm(10), end: hm(10, 45),
+  id: 'BB-TEST' + (made += 1), salon: 's1', owner: 'demo', date: '2027-01-26', start: hm(10), end: hm(10, 45),
   items: [{ service: 'h1-s1', name: 'Hair styling', staff: 's1a', start: hm(10), end: hm(10, 45), price: 120, resource: 'Hair' }], total: 120, status: 'Confirmed', payment: 'Authorized', ...over,
 });
 
@@ -648,4 +650,53 @@ test('a new salon account for an existing customer keeps one login', async () =>
   assert.equal(u.role, 'customer');
   assert.equal(store.branchesFor(u.id)[0].name, 'Dual Studio');
   assert.ok((await admin.get()).workspace.businesses.some((b) => b.name === 'Dual Studio'));
+});
+
+test('blocked time, days off, leave and assigned services close times, and clashes are flagged', async () => {
+  const { b, errors } = await book('2027-04-12', [hm(10)]);
+  assert.deepEqual(errors, []);
+  const s = await salonSession();
+  const original = s.state().staff.find((x) => x.id === 's1a');
+  const set = (patch) => s.put({ staff: s.state().staff.map((x) => (x.id === 's1a' ? { ...x, ...patch } : x)) });
+  const conflict = () => s.state().bookings.find((x) => x.id === b.id).conflict;
+  assert.equal(conflict(), '');
+  const refused = async (pattern) => { const r = await book('2027-04-12', [hm(12)]); assert.ok(r.errors.some((e) => pattern.test(e)), `${pattern}: ${r.errors}`); };
+
+  assert.deepEqual(await set({ blocks: [{ date: '2027-04-12', start: hm(9), end: hm(13), reason: 'Training day' }] }), []);
+  assert.match(conflict(), /blocked/);
+  assert.ok(s.state().notifs.some((n) => n.text.includes(`${b.id} no longer fits`)));
+  await refused(/blocked/);
+
+  await set({ blocks: [], leave: [{ from: '2027-04-11', to: '2027-04-13', reason: 'Family matter' }] });
+  assert.match(conflict(), /away/);
+  await refused(/away/);
+  const c = await login(['customer', 'beautybeauty.test'].join('@'));
+  assert.ok(!JSON.stringify(await c.get()).includes('Family matter'), 'customers never see why someone is away');
+
+  await set({ leave: [], daysOff: [1] });
+  await refused(/does not work/);
+  await set({ daysOff: [], services: ['n1-s1'] });
+  await refused(/does not offer/);
+  assert.match(conflict(), /does not offer/);
+
+  await set({ services: [] });
+  assert.equal(conflict(), '');
+  assert.ok((await set({ leave: [{ from: '2027-05-02', to: '2027-05-01' }] })).some((e) => /leave/.test(e)));
+  assert.equal(s.state().staff.find((x) => x.id === 's1a').end, original.end);
+});
+
+test('a no-show can only be recorded after the grace period', async () => {
+  const { b, errors } = await book('2027-01-24', [hm(16)]);
+  assert.deepEqual(errors, []);
+  const s = await salonSession();
+  const mine = () => s.state().bookings.find((x) => x.id === b.id);
+  try {
+    process.env.BB_NOW_MIN = String(hm(16, 14));
+    assert.ok((await s.set(b.id, { status: 'No-show' })).some((e) => /15 minutes after/.test(e)));
+    assert.equal(mine().status, 'Confirmed');
+    assert.equal(mine().noShowOpen, false);
+    process.env.BB_NOW_MIN = String(hm(16, 15));
+    assert.deepEqual(await s.set(b.id, { status: 'No-show' }), []);
+    assert.equal(mine().status, 'No-show');
+  } finally { delete process.env.BB_NOW_MIN; }
 });
