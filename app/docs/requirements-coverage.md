@@ -5,20 +5,20 @@ One row per requirement area. The document's scenario bullets sit under these ar
 Area IDs (CA-, SA-, AD-, AC-, EL-) follow the document's headings. BB-, AI- and EVAL- IDs are the document's own.
 
 The root GitHub Pages demo is generated from this app (`npm run build:pages`); it has no sign-in or real server. Payments are simulated and nothing here was tested against real providers.
-Last verified with `npm test` (45 tests), which runs the 309 AI evaluation cases (300 original, 9 booking states). Existing rows are not each backed by a dedicated test.
+Last verified with `npm test` (48 tests), which runs the 309 AI evaluation cases (300 original, 9 booking states). Existing rows are not each backed by a dedicated test.
 
 ## Summary
 
 | Section | Existing | Partial | Missing | Total |
 |---|---|---|---|---|
 | Non-negotiable product rules (priority P0) | 19 | 1 | 0 | 20 |
-| Customer app | 26 | 23 | 4 | 53 |
+| Customer app | 30 | 19 | 4 | 53 |
 | Salon app | 35 | 30 | 4 | 69 |
 | Admin dashboard | 26 | 41 | 8 | 75 |
 | AI Concierge | 18 | 27 | 1 | 46 |
 | AI Evaluation Lab | 13 | 28 | 1 | 42 |
 | AI acceptance rules | 23 | 6 | 1 | 30 |
-| **All** | 160 | 156 | 19 | 335 |
+| **All** | 164 | 152 | 19 | 335 |
 
 ## Deferred
 
@@ -91,7 +91,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | CA-D4 | Reservation and conflicts | Existing | Customer booking: atomic server check, 15 minute hold after a declined payment, and approval wait for request-to-book salons (AC-F5 covers the concierge) |
 | CA-D5 | Special requests | Existing | Note to salon |
 | CA-D6 | For another person, group, waitlist | Partial | Book for someone else by name and join a waitlist; no group booking |
-| CA-D7 | Review before checkout | Partial | Summary; policy not shown |
+| CA-D7 | Review before checkout | Existing | Checkout summary shows the cancellation and booking policy before confirming (tested) |
 | CA-D8 | Coupons | Existing | Server looks up the code for that salon |
 | CA-D9 | Availability to checkout handoff | Existing | Server revalidates on confirm |
 | CA-E1 | Review appointment and payment | Existing | Summary with authorised amount |
@@ -100,10 +100,10 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | CA-E4 | OTP, redirect, wallet | Missing | Deferred: no payment gateway |
 | CA-E5 | Failure and recovery | Existing | Retry or cancel within the hold |
 | CA-E6 | Deposit and balance | Existing | Deposit online, balance collected at the salon |
-| CA-E7 | Success and confirmation | Partial | Toast and booking list; no confirmation screen |
+| CA-E7 | Success and confirmation | Existing | Confirmation screen with reference, status, time, price and policy, shown as booked only once the server has recorded it (tested) |
 | CA-E8 | Receipts and history | Existing | Receipt with items, coupon and money records |
-| CA-E9 | Checkout interruptions | Partial | Slot is revalidated; draft is lost on reload |
-| CA-F1 | Upcoming and past list | Partial | One list, not grouped |
+| CA-E9 | Checkout interruptions | Existing | The checkout draft is kept in the browser across reloads and offered again; the time is checked again and nothing is reserved (tested) |
+| CA-F1 | Upcoming and past list | Existing | Upcoming and past lists (tested) |
 | CA-F2 | Appointment details | Existing | Status, payment, timeline, code |
 | CA-F3 | Cancel | Existing | Server enforces window and fee; salon cancellations are free |
 | CA-F4 | Reschedule | Partial | Customer can move; salon can move with a reason and the customer may cancel free |
@@ -411,7 +411,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 
 | Blocker | Areas |
 |---|---|
-| Code | 94 |
+| Code | 90 |
 | Data model | 14 |
 | External provider | 13 |
 | Product decision | 27 |
@@ -433,10 +433,6 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | CA-C6 | Works, with a gap | Code | No test | Add review filters and salon replies. |
 | CA-C9 | Works, with a gap | Code | No test | Add call, directions and share actions. |
 | CA-D6 | Works, with a gap | Data model | T28 | Group booking needs several guests on one booking. |
-| CA-D7 | Works, with a gap | Code | No test | Show the cancellation policy on the checkout summary. |
-| CA-E7 | Works, with a gap | Code | No test | Add a confirmation screen with reference, time and policy. |
-| CA-E9 | Works, with a gap | Code | T11 | Save the checkout draft so it survives a reload. |
-| CA-F1 | Works, with a gap | Code | No test | Group appointments into upcoming and past. |
 | CA-F4 | Works, with a gap | Product decision | T22 | Confirm the reschedule fee rule for late customer moves. |
 | CA-F6 | Works, with a gap | Code | T7 | Add self check-in and a late-arrival rule. |
 | CA-G1 | Simulated | External provider | T24 | Email and push need a delivery provider. |
@@ -614,3 +610,6 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 - T41: open times respect closed days, opening hours and who may move a booking
 - T42 (`app/test/eval.test.mjs`): every Evaluation Lab case passes, including available, slot taken, held, hold expired, confirmed, declined, retried, manual approval and delayed estimate
 - T43: personal fields are left out of staff state, and the marketplace time zone is a checked setting
+- T44 (`app/test/customer.test.mjs`): appointments are split into upcoming and past
+- T45 (`app/test/customer.test.mjs`): checkout shows the policy and survives a reload of the page
+- T46 (`app/test/customer.test.mjs`): the confirmation screen claims a booking only once the server has recorded it
