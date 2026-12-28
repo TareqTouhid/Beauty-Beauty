@@ -11,6 +11,37 @@ export const isLive = (b) => !LIVE_STATUSES_EXCLUDED.includes(b.status);
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const num = (x) => typeof x === 'number' && Number.isFinite(x);
 
+const weekday = (date) => new Date(date + 'T00:00:00Z').getUTCDay();
+
+/** Why this professional cannot take this service at this time, or null. */
+export function staffIssue(st, svc, date, item) {
+  if (!st || !st.active) return 'The selected professional is unavailable.';
+  // Services assigned one by one win over the broader category skills.
+  if (!(st.services?.length ? st.services.includes(item.service) : st.skills.includes(svc.category))) return 'The professional does not offer this service.';
+  if (st.daysOff?.includes(weekday(date))) return 'The professional does not work on this day.';
+  if (st.leave?.some((l) => date >= l.from && date <= l.to)) return 'The professional is away on this day.';
+  if (item.start < st.start || item.end > st.end) return 'Outside the professional\'s working hours.';
+  if (item.start < st.breakEnd && item.end > st.breakStart) return 'The professional is on a break at this time.';
+  if (st.blocks?.some((x) => x.date === date && item.start < x.end && item.end > x.start)) return 'The professional has blocked this time.';
+  return null;
+}
+
+/** Why a booking already made no longer fits the salon's hours or its team's schedules, or null. */
+export function scheduleIssue(b, { services, staff, salons }) {
+  const salon = salons.get(b.salon);
+  if (salon?.closedDays?.includes(weekday(b.date))) return 'The salon is closed on this day.';
+  if (salon?.openTime !== undefined && (b.start < salon.openTime || b.end > salon.closeTime)) return 'This time is outside opening hours.';
+  for (const item of b.items) {
+    const svc = services.get(item.service);
+    const issue = svc && staffIssue(staff.get(item.staff), svc, b.date, item);
+    if (issue) return issue;
+  }
+  return null;
+}
+
+/** A no-show can only be recorded once the grace period after the start time has passed. */
+export const noShowOpen = (b, today, nowMin) => b.date < today || (b.date === today && nowMin >= b.start + LATE_GRACE_MIN);
+
 /**
  * @param b       proposed booking (server shape)
  * @param ctx     { today, services: Map, staff: Map, salons: Map, bookings: [] (all bookings of this salon),
@@ -26,7 +57,7 @@ export function validateBooking(b, ctx) {
   if ((Date.parse(b.date) - Date.parse(today)) / 864e5 > (ctx.maxDays ?? 180)) return `Bookings open ${ctx.maxDays ?? 180} days ahead.`;
   if (!Array.isArray(b.items) || b.items.length < 1 || b.items.length > 8) return 'Choose between 1 and 8 services.';
   if (salon.slotStep && b.start % salon.slotStep !== 0) return `Appointments here start every ${salon.slotStep} minutes.`;
-  if (salon.closedDays?.includes(new Date(b.date + 'T00:00:00Z').getUTCDay())) return 'The salon is closed on this day.';
+  if (salon.closedDays?.includes(weekday(b.date))) return 'The salon is closed on this day.';
   if (salon.openTime !== undefined && (b.start < salon.openTime || b.end > salon.closeTime)) return 'This time is outside opening hours.';
 
   let prev = null;
@@ -37,11 +68,10 @@ export function validateBooking(b, ctx) {
     if (!svc || !svc.active || svc.salon !== b.salon) return 'A selected service is unavailable.';
     const st = staff.get(it.staff);
     if (!st || !st.active || st.salon !== b.salon) return 'The selected professional is unavailable.';
-    if (!st.skills.includes(svc.category)) return 'The professional does not offer this service.';
     if (!num(it.start) || !num(it.end)) return 'Invalid appointment time.';
     if (it.end - it.start !== svc.duration) return 'Service duration mismatch.';
-    if (it.start < st.start || it.end > st.end) return 'Outside the professional\'s working hours.';
-    if (it.start < st.breakEnd && it.end > st.breakStart) return 'The professional is on a break at this time.';
+    const unfit = staffIssue(st, svc, b.date, it);
+    if (unfit) return unfit;
     if (it.resource !== svc.resource) return 'Resource mismatch.';
     if (prev && it.start < prev.end + (ctx.buffer ?? BUFFER_MIN)) return `Services need a ${ctx.buffer ?? BUFFER_MIN} minute gap between them.`;
     // Price integrity: new bookings pay list price; reschedules keep the price originally agreed.
