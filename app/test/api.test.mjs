@@ -744,3 +744,62 @@ test('a package needs a professional with every skill, and only booking staff se
   assert.ok(record.contact.includes('@'));
   assert.equal((await open((await login(['admin', 'beautybeauty.test'].join('@'))).cookie)).contact, undefined);
 });
+
+const asRole = (role) => login([role, 'beautybeauty.test'].join('@'));
+
+test('hiding a review needs a reason, and the author is told', async () => {
+  const a = await asRole('admin');
+  store.put('reviews', 'BB-REV1', { booking: 'BB-REV1', salon: 's1', rating: 2, text: 'Ask for Huda, not the other one', date: '2027-01-20' }, 's1', 'u-customer');
+  let S = await a.get();
+  const review = S.reviews.find((r) => r.booking === 'BB-REV1');
+  const set = async (patch) => { const r = await a.put({ ...S, reviews: S.reviews.map((x) => (x.booking === review.booking ? { ...x, ...patch } : x)) }); S = r.json.state; return r.json.errors; };
+  assert.ok((await set({ hidden: true })).some((e) => /reason/.test(e)));
+  assert.ok(!S.reviews.find((r) => r.booking === review.booking).hidden);
+  assert.deepEqual(await set({ hidden: true, moderation: 'Names a staff member' }), []);
+  assert.equal(S.reviews.find((r) => r.booking === review.booking).moderation, 'Names a staff member');
+  assert.ok(S.audit.some((x) => x.action === 'Review hidden' && x.target === review.booking && x.detail === 'Names a staff member'));
+  assert.ok((await (await asRole('customer')).get()).notifs.some((n) => /was hidden: Names a staff member/.test(n.text)));
+});
+
+test('internal case notes are kept from the requester and the salon', async () => {
+  const c = await asRole('customer'); const C = await c.get();
+  await c.put({ ...C, issues: [{ id: 'T-NOTE1', subject: 'Late start', detail: 'Waited 20 minutes' }, ...C.issues] });
+  const a = await asRole('admin'); const S = await a.get();
+  const r = await a.put({ ...S, issues: S.issues.map((i) => (i.id === 'T-NOTE1' ? { ...i, note: 'Third time this month' } : i)) });
+  assert.deepEqual(r.json.errors, []);
+  const saved = r.json.state.issues.find((i) => i.id === 'T-NOTE1');
+  assert.equal(saved.notes[0].text, 'Third time this month');
+  assert.equal(saved.status, 'New', 'a note alone does not move the case');
+  assert.ok(!JSON.stringify((await c.get()).issues).includes('Third time'));
+  assert.ok(!JSON.stringify((await (await asRole('salon')).get()).issues).includes('Third time'));
+});
+
+test('the admin issue queue finds payment and ledger problems', async () => {
+  const a = await asRole('admin');
+  const queue = async () => (await a.get()).opsQueue;
+  const base_ = { salon: 's1', date: '2027-05-01', total: 100, items: [], start: 600, end: 660 };
+  store.put('bookings', 'BB-Q1', { ...base_, id: 'BB-Q1', status: 'Completed', payment: 'Captured' }, 's1', 'u-queue');
+  store.put('bookings', 'BB-Q2', { ...base_, id: 'BB-Q2', status: 'Cancelled', payment: 'Authorized', fee: 0 }, 's1', 'u-queue');
+  const found = await queue();
+  assert.ok(found.some((x) => x.kind === 'Ledger mismatch' && x.ref === 'BB-Q1'));
+  assert.ok(found.some((x) => x.kind === 'Stuck payment' && x.ref === 'BB-Q2'));
+  assert.ok(found.some((x) => x.kind === 'Case'));
+  store.put('ledger', 'TX-Q1', { id: 'TX-Q1', booking: 'BB-Q1', type: 'Capture (demo)', amount: 100 }, 's1');
+  assert.ok(!(await queue()).some((x) => x.ref === 'BB-Q1'), 'the entry leaves once the records agree');
+  assert.equal((await (await asRole('customer')).get()).opsQueue, undefined);
+});
+
+test('admins can search customers by email or phone; nobody else can', async () => {
+  const a = await asRole('admin');
+  const search = async (who, q) => { const r = await fetch(base + '/api/admin/customer-search', { method: 'POST', headers: { cookie: who.cookie, 'content-type': 'application/json' }, body: JSON.stringify({ q }) }); return { status: r.status, ...(await r.json()) }; };
+  const found = await search(a, ['customer', 'beautybeauty.test'].join('@'));
+  assert.equal(found.status, 200);
+  assert.equal(found.ids.length, 1);
+  const record = (await a.get()).accounts.find((x) => x.id === found.ids[0]);
+  assert.ok(record.bookingIds.length > 0, 'the record links to bookings');
+  assert.ok(!record.email.startsWith('customer@'), 'the address stays masked');
+  store.q("UPDATE users SET phone=? WHERE id=?").run('+966 50 123 4567', 'u-customer');
+  assert.deepEqual((await search(a, '501234567')).ids, ['u-customer']);
+  assert.equal((await search(await asRole('customer'), 'customer')).status, 403);
+  assert.equal((await search(await asRole('salon'), 'customer')).status, 403);
+});

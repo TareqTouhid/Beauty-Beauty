@@ -64,6 +64,7 @@ const SQL = {
   "SELECT id,name,email,created FROM users WHERE role='customer'": (t) => userRows(t).filter((u) => u.role === 'customer'),
   "SELECT id,salon FROM users WHERE role='seller'": (t) => userRows(t).filter((u) => u.role === 'seller'),
   "SELECT id FROM users WHERE role='customer'": (t) => userRows(t).filter((u) => u.role === 'customer'),
+  "SELECT id,name,email,phone FROM users WHERE role='customer'": (t) => userRows(t).filter((u) => u.role === 'customer'),
   'SELECT email, phone FROM users WHERE id=?': (t, id) => (t.users[id] ? [t.users[id]] : []),
   'SELECT * FROM users WHERE email=?': (t, email) => userRows(t).filter((u) => u.email === email),
   'SELECT * FROM users WHERE id=?': (t, id) => (Object.hasOwn(t.users, id) ? [t.users[id]] : []),
@@ -497,8 +498,42 @@ class Store {
   accounts(bookings) {
     return this.q("SELECT id,name,email,created FROM users WHERE role='customer'").all().map((u) => {
       const mine = bookings.filter((b) => b.__owner === u.id);
-      return { id: u.id, name: u.name, email: u.email, joined: String(u.created).slice(0, 10), bookings: mine.length, noShows: mine.filter((b) => b.status === 'No-show').length, cancelled: mine.filter((b) => b.status === 'Cancelled').length, last: mine.map((b) => b.date).sort().at(-1) || '', disabled: this.isDisabled(u.id) };
+      const ids = new Set(mine.map((b) => b.id));
+      return { bookingIds: [...ids], caseIds: this.all('issues').filter((i) => i.__owner === u.id || ids.has(i.booking)).map((i) => i.id), id: u.id, name: u.name, email: u.email, joined: String(u.created).slice(0, 10), bookings: mine.length, noShows: mine.filter((b) => b.status === 'No-show').length, cancelled: mine.filter((b) => b.status === 'Cancelled').length, last: mine.map((b) => b.date).sort().at(-1) || '', disabled: this.isDisabled(u.id) };
     });
+  }
+  /** Everything that needs an admin to look at it, worked out from the records each time so it cannot go stale. */
+  opsQueue() {
+    const out = [], add = (kind, ref, text) => out.push({ kind, ref, text });
+    const ledger = this.all('ledger');
+    for (const s of this.all('salons')) {
+      const { verification } = salonStatus(s);
+      if (['Submitted', 'Under review'].includes(verification)) add('Verification', s.id, `${s.name} is ${verification.toLowerCase()}`);
+    }
+    for (const b of this.all('bookings')) {
+      const ended = ['Cancelled', 'Declined', 'No-show'].includes(b.status), taken = collected(b.id, ledger);
+      const settled = !['Refunded', 'Partially refunded'].includes(b.payment);
+      if (b.status === 'Payment pending') add('Stuck payment', b.id, 'The customer\'s payment has not gone through; the time is held.');
+      else if (ended && ['Authorized', 'Deposit authorized'].includes(b.payment)) add('Stuck payment', b.id, `${b.status}, but the hold was never released.`);
+      else if (b.status !== 'Completed' && !ended && b.date < TODAY && b.payment !== 'Captured') add('Stuck payment', b.id, `${b.date} has passed and the visit was never closed.`);
+      // Online money only: walk-ins are paid at the salon's own counter.
+      if (!b.__owner || !settled) continue;
+      if (b.status === 'Completed' && Math.abs(taken - b.total) > 0.005) add('Ledger mismatch', b.id, `Completed for ${b.total} SAR, ledger shows ${taken} SAR.`);
+      if (ended && Math.abs(taken - (b.fee || 0)) > 0.005) add('Ledger mismatch', b.id, `${b.status} with a ${b.fee || 0} SAR fee, ledger shows ${taken} SAR.`);
+    }
+    for (const f of this.getKv('failures', []).slice(0, 10)) add('Failed booking', f.salon, `${f.date}: ${f.reason}`);
+    for (const r of this.all('refunds')) if (['Requested', 'Under review', 'Failed'].includes(r.status)) add('Refund', r.id, `${r.booking}: ${r.status.toLowerCase()}`);
+    for (const i of this.all('issues')) if (!['Resolved', 'Closed'].includes(caseStatus(i.status))) add('Case', i.id, `${i.subject}: ${caseStatus(i.status).toLowerCase()}`);
+    return out;
+  }
+  /** Admin search by name, email or phone. Matching uses the full values; the answer holds only ids. */
+  customerSearch(user, q) {
+    if (user.role !== 'admin') return null;
+    const needle = clip(q, 80).trim().toLowerCase(), digits = needle.replace(/[^0-9]/g, '');
+    if (needle.length < 2) return [];
+    return this.q("SELECT id,name,email,phone FROM users WHERE role='customer'").all()
+      .filter((u) => u.name.toLowerCase().includes(needle) || u.email.toLowerCase().includes(needle) || (digits.length >= 4 && String(u.phone || '').replace(/[^0-9]/g, '').includes(digits)))
+      .map((u) => u.id);
   }
   adminRole(userId) { return this.getKv('adminrole:' + userId, 'owner'); }
   /** Customers who have booked this salon, with the salon's own notes. */
@@ -786,7 +821,7 @@ class Store {
     const visBookingIds = new Set(bookings.filter((b) => role === 'admin' || (role === 'seller' ? b.salon === user.salon : b.owner !== 'other')).map((b) => b.id));
     const issues = D('issues').filter((i) => role === 'admin' || i.__owner === me || (role === 'seller' && i.__owner === user.salon))
       .map((i) => ({ ...this.strip(i), status: caseStatus(i.status), owner: i.__owner === me ? 'demo' : i.__owner }))
-      .map((i) => { if (role !== 'customer' && !(role === 'seller' && i.owner === user.salon)) delete i.detail; return i; });
+      .map((i) => { if (role !== 'customer' && !(role === 'seller' && i.owner === user.salon)) delete i.detail; if (role !== 'admin') delete i.notes; return i; });
     // Hidden reviews stay visible to their author and salon so they can appeal.
     const reviews = D('reviews').filter((r) => role === 'admin' || !r.hidden || r.__owner === me || (role === 'seller' && r.__salon === user.salon)).map((r) => this.strip(r));
     const ledger = D('ledger').filter((l) => role === 'admin' || visBookingIds.has(l.booking)).map((l) => this.strip(l));
@@ -811,7 +846,7 @@ class Store {
       clients: role === 'seller' && can('clients') ? this.clients(user.salon, bookingsAll).map(({ note, noteHistory, ...c }) => c) : [],
       adminRole: role === 'admin' ? this.adminRole(user.id) : '',
       concierge: this.concierge(),
-      ...(role === 'admin' ? { evalCases: this.getKv('evalCases', []), evalReviews: this.getKv('evalReviews', {}), releases: this.getKv('releases', []), feedbackLog: this.getKv('feedback', []), accounts: this.accounts(bookingsAll).map((a) => ({ ...a, email: maskEmail(a.email) })), failures: this.getKv('failures', []) } : {}),
+      ...(role === 'admin' ? { evalCases: this.getKv('evalCases', []), evalReviews: this.getKv('evalReviews', {}), releases: this.getKv('releases', []), feedbackLog: this.getKv('feedback', []), opsQueue: this.opsQueue(), accounts: this.accounts(bookingsAll).map((a) => ({ ...a, email: maskEmail(a.email) })), failures: this.getKv('failures', []) } : {}),
       refunds: can('money') ? refunds : [], payouts: can('money') ? payouts : [], priceHistory, balances: can('money') ? balances : {}, categories: this.categories(), accessLog: role === 'customer' ? [] : D('access').filter((a) => role === 'admin' || a.__salon === user.salon).slice(0, 200).map((a) => this.strip(a)),
       audit: role === 'customer' ? [] : D('audit').filter((a) => role === 'admin' || a.__salon === user.salon).slice(0, 200).map((a) => this.strip(a)),
       salons: role === 'customer' ? salons.filter((s) => s.approved) : salons,
@@ -1157,7 +1192,13 @@ class Store {
       const reviews = this.all('reviews');
       for (const r of list('reviews')) {
         const ex = reviews.find((x) => x.booking === r?.booking);
-        if (ex) { if (perms.includes('reviews') && !!r.hidden !== !!ex.hidden) { this.put('reviews', ex.booking, { ...this.strip(ex), hidden: !!r.hidden }, ex.salon); this.audit(user, r.hidden ? 'Review hidden' : 'Review restored', ex.booking); }
+        if (ex) { if (perms.includes('reviews') && !!r.hidden !== !!ex.hidden) {
+            const reason = clip(r.moderation, 300).trim();
+            if (r.hidden && (!reason || reason === ex.moderation)) { err('Give a reason for hiding a review.'); continue; }
+            this.put('reviews', ex.booking, { ...this.strip(ex), hidden: !!r.hidden, ...(r.hidden ? { moderation: reason } : {}) }, ex.salon, ex.__owner);
+            this.audit(user, r.hidden ? 'Review hidden' : 'Review restored', ex.booking, r.hidden ? reason : '');
+            if (r.hidden) notifyUser(ex.__owner, `Your review of ${ex.booking} was hidden: ${reason}`);
+          }
           const appeal = clip(r.appeal, 300).trim();
           if (role !== 'admin' && appeal && ex.hidden && !ex.appeal && (ex.__owner === user.id || ex.salon === ownSalon)) this.put('reviews', ex.booking, { ...this.strip(ex), appeal }, ex.salon, ex.__owner);
           // Anyone who can see a review may report it; a moderator decides.
@@ -1187,15 +1228,18 @@ class Store {
           const priority = ['Low', 'Normal', 'High', 'Urgent'].includes(i.priority) && i.priority !== ex.priority ? i.priority : null;
           const assignee = typeof i.assignee === 'string' && i.assignee !== ex.assignee ? clip(i.assignee, 80).trim() : null;
           if (moving && i.status === 'Resolved' && !reply && !ex.reply) { err('Record the resolution before resolving a case.'); continue; }
-          if (!moving && !reply && !priority && assignee === null) continue;
+          const note = clip(i.note, 1000).trim();
+          if (!moving && !reply && !priority && assignee === null && !note) continue;
           let n = { ...this.strip(ex), status: moving ? i.status : from };
           if (moving) n = logged(n, role, n.status);
           if (moving && n.status === 'Resolved') n.resolution = reply || ex.reply;
           if (priority) n = logged({ ...n, priority }, role, 'Priority', priority);
           if (assignee !== null) n = logged({ ...n, assignee }, role, 'Assigned to', assignee);
           if (reply) n = logged({ ...n, reply }, role, 'Reply', reply);
+          // Kept beside the history, which the requester can see; notes are never sent to them.
+          if (note) n.notes = [...(n.notes || []), { at: new Date().toISOString(), by: user.name, text: note }];
           this.put('issues', ex.id, n, null, ex.__owner);
-          this.audit(user, 'Case updated', ex.id, moving ? `${from} to ${n.status}` : reply ? 'Reply sent' : 'Triage');
+          this.audit(user, 'Case updated', ex.id, moving ? `${from} to ${n.status}` : reply ? 'Reply sent' : note ? 'Internal note' : 'Triage');
           if (!moving && !reply) continue;
           const owner = this.userById(ex.__owner);
           if (owner) notifyUser(owner.id, `Support case ${ex.id}: ${reply || n.status}`); else notifySalon(ex.__owner, `Support case ${ex.id}: ${reply || n.status}`);
@@ -1469,6 +1513,7 @@ function handle(url, init) {
     if (method === 'POST' && path.startsWith('/api/business/')) {
       try { out = reply(200, { ok: true, ...store.businessAction(user, path.slice('/api/business/'.length), body()) }); commit(store); broadcast(''); } catch (e) { out = reply(400, { error: e.message }); }
     }
+    if (method === 'POST' && path === '/api/admin/customer-search') { const ids = store.customerSearch(user, body().q); out = ids ? reply(200, { ok: true, ids }) : reply(403, { error: 'Admins only.' }); }
     if (method === 'POST' && path === '/api/access') { const r = body(), record = store.openRecord(user, r.kind, r.id); out = record ? reply(200, { ok: true, record }) : reply(403, { error: 'Not allowed.' }); }
     if (method === 'POST' && (path === '/api/admin/salon-accounts' || path === '/api/admin/accounts')) {
       if (user.role !== 'admin') return reply(403, { error: 'Admins only.' });
