@@ -3,6 +3,8 @@
 // instead of searching for one, so the client can never be trusted on
 // availability or price.
 
+/** Minutes a customer may be late before the salon may shorten or move the appointment. */
+export const LATE_GRACE_MIN = 15;
 export const BUFFER_MIN = 10;
 export const LIVE_STATUSES_EXCLUDED = ['Cancelled', 'Declined', 'No-show', 'Completed'];
 export const isLive = (b) => !LIVE_STATUSES_EXCLUDED.includes(b.status);
@@ -49,6 +51,11 @@ export function validateBooking(b, ctx) {
     prev = it;
   }
   if (b.start !== b.items[0].start || b.end !== b.items[b.items.length - 1].end) return 'Booking times do not match its services.';
+  // An add-on is only sold together with its service, or with one of that service's variants.
+  for (const it of b.items) {
+    const needs = services.get(it.service).addonFor;
+    if (needs && !b.items.some((o) => o.service === needs || services.get(o.service).variantOf === needs)) return 'An add-on needs its main service in the same booking.';
+  }
 
   if (existing) {
     if (b.total !== existing.total) return 'Total cannot change when rescheduling.';
