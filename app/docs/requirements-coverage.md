@@ -5,20 +5,20 @@ One row per requirement area. The document's scenario bullets sit under these ar
 Area IDs (CA-, SA-, AD-, AC-, EL-) follow the document's headings. BB-, AI- and EVAL- IDs are the document's own.
 
 The root GitHub Pages demo is generated from this app (`npm run build:pages`); it has no sign-in or real server. Payments are simulated and nothing here was tested against real providers.
-Last verified with `npm test` (48 tests), which runs the 309 AI evaluation cases (300 original, 9 booking states). Existing rows are not each backed by a dedicated test.
+Last verified with `npm test` (51 tests), which runs the 309 AI evaluation cases (300 original, 9 booking states). Existing rows are not each backed by a dedicated test.
 
 ## Summary
 
 | Section | Existing | Partial | Missing | Total |
 |---|---|---|---|---|
 | Non-negotiable product rules (priority P0) | 19 | 1 | 0 | 20 |
-| Customer app | 30 | 19 | 4 | 53 |
+| Customer app | 34 | 15 | 4 | 53 |
 | Salon app | 35 | 30 | 4 | 69 |
 | Admin dashboard | 26 | 41 | 8 | 75 |
 | AI Concierge | 18 | 27 | 1 | 46 |
 | AI Evaluation Lab | 13 | 28 | 1 | 42 |
 | AI acceptance rules | 23 | 6 | 1 | 30 |
-| **All** | 164 | 152 | 19 | 335 |
+| **All** | 168 | 148 | 19 | 335 |
 
 ## Deferred
 
@@ -71,14 +71,14 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | CA-A5 | Personal details and preferences | Existing | Details and notification preferences |
 | CA-B1 | Featured and recommended salons | Partial | Home lists approved salons; no recommendation logic |
 | CA-B2 | Explore by location and category | Existing | Category chips and distance sort |
-| CA-B3 | Search | Partial | Text match; no suggestions, history or typo tolerance |
-| CA-B4 | Filter and sort | Partial | Category only; no price, rating, time or sort choices |
+| CA-B3 | Search | Existing | Suggestions, recent searches and one-letter typo tolerance (tested) |
+| CA-B4 | Filter and sort | Existing | Price, rating and open-day filters with a sort choice, alongside category and location (tested) |
 | CA-B5 | Listing information | Existing | Photo, rating, area, starting price, availability |
 | CA-B6 | Favourites | Existing | Saved on the server |
 | CA-B7 | Full salon profile | Existing | Profile with services and specialists |
 | CA-C1 | Overview and identity | Partial | Name, description, area and photo; no verified badge (hours, address and contact are covered by CA-C7) |
 | CA-C2 | Gallery | Missing | One photo per salon |
-| CA-C3 | Service catalogue | Partial | No description, variants or add-ons |
+| CA-C3 | Service catalogue | Existing | Services have descriptions, options and add-ons; an add-on can only be booked with its service (tested) |
 | CA-C4 | Professionals | Partial | Name, photo and skills only |
 | CA-C5 | Availability and hours | Partial | Live slots; business hours not shown |
 | CA-C6 | Reviews | Partial | Rating and written reviews on the salon page; no filters or salon replies |
@@ -108,7 +108,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | CA-F3 | Cancel | Existing | Server enforces window and fee; salon cancellations are free |
 | CA-F4 | Reschedule | Partial | Customer can move; salon can move with a reason and the customer may cancel free |
 | CA-F5 | Track progress | Existing | Live timeline and delays |
-| CA-F6 | Check in | Partial | 4-digit code; no self check-in or late handling |
+| CA-F6 | Check in | Existing | Customers can say they have arrived or are running late, with a 15-minute grace rule; the salon still checks them in with the code (tested) |
 | CA-F7 | Pay outstanding amounts | Existing | Pay the balance online |
 | CA-F8 | Rate and review | Existing | After completion |
 | CA-F9 | Book again | Existing | Book again from past appointments |
@@ -411,8 +411,8 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 
 | Blocker | Areas |
 |---|---|
-| Code | 90 |
-| Data model | 14 |
+| Code | 87 |
+| Data model | 13 |
 | External provider | 13 |
 | Product decision | 27 |
 | Security | 8 |
@@ -424,17 +424,13 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | CA-A2 | Works, with a gap | External provider | T2 | Password reset needs email delivery. Add account lockout in code. |
 | CA-A3 | Works, with a gap | Code | No test | Add password change, sign out everywhere and self-serve account deletion. |
 | CA-B1 | Works, with a gap | Product decision | No test | Agree the recommendation rule, then rank the home list by it. |
-| CA-B3 | Works, with a gap | Code | No test | Add suggestions, recent searches and typo tolerance. |
-| CA-B4 | Works, with a gap | Code | No test | Add price, rating and availability filters and a sort control. |
 | CA-C1 | Works, with a gap | Code | T18 | Show a verified badge on the salon page. |
-| CA-C3 | Works, with a gap | Data model | No test | Add service variants and add-ons to the service record. |
 | CA-C4 | Works, with a gap | Data model | No test | Add professional bio, languages and per-professional reviews. |
 | CA-C5 | Works, with a gap | Code | T23 | Show weekly business hours next to live slots. |
 | CA-C6 | Works, with a gap | Code | No test | Add review filters and salon replies. |
 | CA-C9 | Works, with a gap | Code | No test | Add call, directions and share actions. |
 | CA-D6 | Works, with a gap | Data model | T28 | Group booking needs several guests on one booking. |
 | CA-F4 | Works, with a gap | Product decision | T22 | Confirm the reschedule fee rule for late customer moves. |
-| CA-F6 | Works, with a gap | Code | T7 | Add self check-in and a late-arrival rule. |
 | CA-G1 | Simulated | External provider | T24 | Email and push need a delivery provider. |
 | CA-G3 | Simulated | Product decision | T3 | Deterministic rules stand in for a model. Choose a model and budget before changing this. |
 | CA-G4 | Simulated | External provider | T20 | Card disputes need a payment gateway, which you have ruled out for now. |
@@ -613,3 +609,6 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 - T44 (`app/test/customer.test.mjs`): appointments are split into upcoming and past
 - T45 (`app/test/customer.test.mjs`): checkout shows the policy and survives a reload of the page
 - T46 (`app/test/customer.test.mjs`): the confirmation screen claims a booking only once the server has recorded it
+- T47 (`app/test/customer.test.mjs`): search forgives a small typo, filters by price, rating and open day, and remembers searches
+- T48 (`app/test/customer.test.mjs`): options replace their service and add-ons travel with it, on the server too
+- T49 (`app/test/customer.test.mjs`): a customer can say they have arrived or are late, only for their own appointment today

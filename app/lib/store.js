@@ -515,6 +515,11 @@ export class Store {
               changed = true;
             }
           }
+          // Self check-in: the customer says they are here or running late. The salon still checks them in.
+          if (cur.status === 'Confirmed' && cur.date === TODAY && Number.isInteger(raw.arrive) && raw.arrive >= 0 && raw.arrive <= 60 && cur.arrival?.lateMin !== raw.arrive) {
+            next = logged({ ...next, arrival: { lateMin: raw.arrive } }, role, raw.arrive ? 'Running late' : 'Arrived', raw.arrive ? `${raw.arrive} min` : ''); changed = true;
+            notifySalon(cur.salon, raw.arrive ? `${cur.id}: customer is running ${raw.arrive} min late.` : `${cur.id}: customer has arrived.`);
+          }
           if (raw.status === 'Cancelled' && ['Confirmed', 'Requested'].includes(cur.status)) {
             // Free while the salon has not confirmed, or after the salon moved the appointment.
             const fee = cur.status === 'Requested' || cur.salonMoved ? 0 : cancellationFee(cur, cur.policy || currentPolicy, TODAY);
@@ -633,6 +638,13 @@ export class Store {
         if (!ok) { err('Invalid service details.'); continue; }
         const n = { id: s.id, salon: s.salon, name: clip(s.name, 80), category: clip(s.category, 30), duration: Math.round(s.duration), price: s.price, photo: clip(s.photo || old?.photo || 'beauty', 20), active: !!s.active, resource: clip(s.resource || s.category, 30) };
         const about = clip(s.description ?? old?.description, 300).trim(); if (about) n.description = about;
+        const link = s.variantOf ? 'variantOf' : s.addonFor ? 'addonFor' : null;
+        if (link) {
+          const main = services.get(s[link]);
+          const nested = !main || main.id === n.id || main.salon !== n.salon || main.variantOf || main.addonFor || [...services.values()].some((x) => x.variantOf === n.id || x.addonFor === n.id);
+          if (nested) { err('A variant or add-on must belong to one of your main services.'); continue; }
+          n[link] = main.id; n.category = main.category; n.resource = main.resource;
+        }
         if (old && JSON.stringify(this.strip(old)) === JSON.stringify(n)) continue;
         this.put('services', n.id, n, n.salon);
         if (old && old.price !== n.price) { const id = rid('PH-', 8); this.put('pricehistory', id, { id, salon: n.salon, service: n.name, old: old.price, new: n.price, date: TODAY }, n.salon); }
