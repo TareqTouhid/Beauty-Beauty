@@ -5,7 +5,7 @@ One row per requirement area. The document's scenario bullets sit under these ar
 Area IDs (CA-, SA-, AD-, AC-, EL-) follow the document's headings. BB-, AI- and EVAL- IDs are the document's own.
 
 The root GitHub Pages demo is generated from this app (`npm run build:pages`); it has no sign-in or real server. Payments are simulated and nothing here was tested against real providers.
-Last verified with `npm test` (55 tests), which runs the 309 AI evaluation cases (300 original, 9 booking states). Existing rows are not each backed by a dedicated test.
+Last verified with `npm test` (59 tests), which runs the 309 AI evaluation cases (300 original, 9 booking states). Existing rows are not each backed by a dedicated test.
 
 ## Summary
 
@@ -14,11 +14,11 @@ Last verified with `npm test` (55 tests), which runs the 309 AI evaluation cases
 | Non-negotiable product rules (priority P0) | 19 | 1 | 0 | 20 |
 | Customer app | 34 | 15 | 4 | 53 |
 | Salon app | 44 | 21 | 4 | 69 |
-| Admin dashboard | 26 | 41 | 8 | 75 |
+| Admin dashboard | 35 | 32 | 8 | 75 |
 | AI Concierge | 18 | 27 | 1 | 46 |
 | AI Evaluation Lab | 13 | 28 | 1 | 42 |
 | AI acceptance rules | 23 | 6 | 1 | 30 |
-| **All** | 177 | 139 | 19 | 335 |
+| **All** | 186 | 130 | 19 | 335 |
 
 ## Deferred
 
@@ -199,22 +199,22 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | AD-A1 | Marketplace KPIs | Partial | Four KPIs |
 | AD-A2 | Booking activity | Partial | 7-day bars, no filters |
 | AD-A3 | Growth | Partial | Bookings by month and account counts |
-| AD-A4 | Operational issues | Partial | Verification, tickets, eval |
+| AD-A4 | Operational issues | Existing | Overview has one queue for failed bookings, stuck payments, verification, ledger mismatches, refunds and cases (T58) |
 | AD-B1 | Registered salons | Existing | Searchable list |
-| AD-B2 | Applications | Partial | Approve only |
+| AD-B2 | Applications | Existing | Application review with approve, request changes and reject, each non-approval with a reason; no legal documents are collected |
 | AD-B3 | Verification | Partial | Statuses and reasons; no document checklist |
 | AD-B4 | Salon listing status | Existing | Listing status with reason; affected customers told. Each branch has its own status (AD-B6) |
 | AD-B5 | Review profiles and catalogues | Partial | Catalogue table |
-| AD-B6 | Branches | Partial | Admin sees each business with its branches and listing status, and verifies each branch |
+| AD-B6 | Branches | Existing | Branch detail shows services, team, booking counts, cases, history and listing actions |
 | AD-B7 | Salon complaints | Partial | Complaint count per salon and linked cases |
 | AD-C1 | All bookings | Existing |  |
-| AD-C2 | Search and filter | Partial | Text search |
+| AD-C2 | Search and filter | Existing | Text search plus status, salon and date filters |
 | AD-C3 | Booking details | Existing | Admin appointment view shows details and lifecycle history |
-| AD-C4 | Monitor statuses | Partial |  |
+| AD-C4 | Monitor statuses | Existing | Status counts and status filter on the appointments page |
 | AD-C5 | Booking failures | Existing | Rejected booking attempts with the reason |
 | AD-C6 | Exceptional corrections | Partial | Cancel as platform correction, audited; no other edits |
-| AD-D1 | Customers | Partial | Names and counts from bookings |
-| AD-D2 | Search customers | Partial | Name only |
+| AD-D1 | Customers | Existing | Each customer record links to their bookings and cases (T59) |
+| AD-D2 | Search customers | Existing | Server search by name, email or phone, admins only; addresses stay masked (T59) |
 | AD-D3 | Activity history | Partial | Booking counts, no-shows, cancellations and last visit |
 | AD-D4 | Customer reports | Partial | Generic tickets |
 | AD-D5 | Account controls | Existing | Disable or restore with a reason |
@@ -222,7 +222,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | AD-E1 | View reviews | Existing |  |
 | AD-E2 | Reported content | Existing | Reviews can be reported and are flagged for a moderator |
 | AD-E3 | Investigate reviews | Existing | Booking facts beside each review |
-| AD-E4 | Moderate | Partial | Hide or restore, no reason |
+| AD-E4 | Moderate | Existing | Hiding a review needs a reason, which is audited and sent to the author (T56) |
 | AD-E5 | Appeals | Existing | Author or salon can appeal a hidden review |
 | AD-E6 | Trust and safety | Partial | Complaints, no-shows and reports per salon; no risk scoring |
 | AD-F1 | Ledger | Partial | Written by the server only |
@@ -260,7 +260,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | AD-J6 | Important platform changes | Existing | Policy, category and status changes are logged |
 | AD-K1 | Receive support requests | Existing | Customer and salon cases |
 | AD-K2 | Assign and prioritise | Existing | Priority and assignee |
-| AD-K3 | Communicate | Partial | Reply to requester; no internal notes |
+| AD-K3 | Communicate | Existing | Internal notes on cases, never sent to the requester or salon (T57) |
 | AD-K4 | Track resolution | Existing | Lifecycle with history |
 | AD-K5 | Secure support access | Missing |  |
 | AD-L1 | Notification templates | Missing |  |
@@ -411,7 +411,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 
 | Blocker | Areas |
 |---|---|
-| Code | 84 |
+| Code | 75 |
 | Data model | 8 |
 | External provider | 13 |
 | Product decision | 26 |
@@ -459,21 +459,13 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | AD-A1 | Works, with a gap | Code | No test | Add date range and more marketplace measures. |
 | AD-A2 | Works, with a gap | Code | No test | Add filters by salon, area and date. |
 | AD-A3 | Works, with a gap | Code | No test | Add retention and new versus returning. |
-| AD-A4 | Works, with a gap | Code | T29 | Add failed bookings, stuck payments and ledger mismatches to one queue. |
-| AD-B2 | Works, with a gap | Code | T18 | Build an application review screen with request-changes and reject. |
 | AD-B3 | Works, with a gap | External provider | T18 | Document checklist needs uploads and file storage. |
 | AD-B5 | Works, with a gap | Code | No test | Add a salon profile review page next to its catalogue. |
-| AD-B6 | Works, with a gap | Code | T39 | Add an admin branch detail view with history and actions. |
 | AD-B7 | Works, with a gap | Code | T19 | Add complaint status and trend per salon. |
-| AD-C2 | Works, with a gap | Code | No test | Add filters by status, date and salon. |
-| AD-C4 | Works, with a gap | Code | No test | Add status counts and filters on the appointments page. |
 | AD-C6 | Works, with a gap | Product decision | T29 | Decide which other corrections an admin may make. |
-| AD-D1 | Works, with a gap | Code | No test | Link each customer to their bookings and cases. |
-| AD-D2 | Works, with a gap | Code | No test | Search by email and phone. |
 | AD-D3 | Works, with a gap | Code | T29 | Show a dated activity timeline. |
 | AD-D4 | Works, with a gap | Code | T19 | Add a customer report type separate from tickets. |
 | AD-D6 | Works, with a gap | Security | No test | Design verified, audited account deletion. |
-| AD-E4 | Works, with a gap | Code | T25 | Require and store a reason when hiding a review. |
 | AD-E6 | Works, with a gap | Product decision | No test | Agree risk signals and thresholds. |
 | AD-F1 | Simulated | External provider | T13 | The ledger is server-written but simulated; reconcile with a gateway later. |
 | AD-F2 | Simulated | External provider | T13 | Same as AD-F1. |
@@ -496,7 +488,6 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | AD-I6 | Works, with a gap | Code | T27 | Add filters and a review queue for feedback. |
 | AD-J3 | Works, with a gap | Security | T2, T25 | Add two-step sign-in for admins. |
 | AD-J5 | Works, with a gap | Code | T33, T34 | Add paging, filters and export to the activity log. |
-| AD-K3 | Works, with a gap | Code | T19 | Add internal notes on cases. |
 | AC-A3 | Works, with a gap | Code | No test | Persist the session and show its history. |
 | AC-B1 | Simulated | Product decision | No test | Keyword rules until a model is chosen. |
 | AC-B2 | Works, with a gap | Code | No test | Extract date, area and professional as well. |
@@ -607,3 +598,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 - T53: a no-show can only be recorded after the grace period
 - T54: the salon can change services or professional on a confirmed booking without overcharging the hold
 - T55: a package needs a professional with every skill, and only booking staff see contact details
+- T56: hiding a review needs a reason, and the author is told
+- T57: internal case notes are kept from the requester and the salon
+- T58: the admin issue queue finds payment and ledger problems
+- T59: admins can search customers by email or phone; nobody else can

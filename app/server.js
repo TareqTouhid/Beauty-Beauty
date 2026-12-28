@@ -139,6 +139,10 @@ export const server = createServer(async (req, res) => {
       try { r = store.createAdminAccount(user, await body(req, 10_000)); } catch (e) { if (e.status) throw e; return send(res, 400, { error: e.message }); }
       return send(res, 200, { ok: true, ...r });
     }
+    if (req.method === 'POST' && url.pathname === '/api/admin/customer-search') {
+      const ids = store.customerSearch(user, (await body(req, 1_000)).q);
+      return ids ? send(res, 200, { ok: true, ids }) : send(res, 403, { error: 'Admins only.' });
+    }
     if (req.method === 'POST' && url.pathname === '/api/context') {
       const ok = store.setContext(user.id, sha(cookie(req, cname(url))), await body(req, 1_000));
       return ok ? send(res, 200, { ok: true }) : send(res, 403, { error: 'You do not have that role.' });

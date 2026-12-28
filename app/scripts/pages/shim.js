@@ -59,6 +59,7 @@ const SQL = {
   "SELECT id,name,email,created FROM users WHERE role='customer'": (t) => userRows(t).filter((u) => u.role === 'customer'),
   "SELECT id,salon FROM users WHERE role='seller'": (t) => userRows(t).filter((u) => u.role === 'seller'),
   "SELECT id FROM users WHERE role='customer'": (t) => userRows(t).filter((u) => u.role === 'customer'),
+  "SELECT id,name,email,phone FROM users WHERE role='customer'": (t) => userRows(t).filter((u) => u.role === 'customer'),
   'SELECT email, phone FROM users WHERE id=?': (t, id) => (t.users[id] ? [t.users[id]] : []),
   'SELECT * FROM users WHERE email=?': (t, email) => userRows(t).filter((u) => u.email === email),
   'SELECT * FROM users WHERE id=?': (t, id) => (Object.hasOwn(t.users, id) ? [t.users[id]] : []),
