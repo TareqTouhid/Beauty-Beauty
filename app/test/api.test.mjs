@@ -360,4 +360,22 @@ test('AI feedback, authored cases, release approval and rollback are stored and 
   assert.equal((await c.get()).feedbackLog, undefined);
   await put({ conciergeEnabled: true });
 });
+
+test('guest name, waitlist, paying the balance, salon messages and salon history', async () => {
+  const c = await login('customer@beautybeauty.test'); let C = await c.get();
+  const b = newBooking(C, { date: '2027-03-09', deposit: 20, payment: 'Deposit authorized', guest: 'Dana' });
+  C = (await c.put({ ...C, bookings: [b, ...C.bookings], waitlist: [{ id: 'W-TEST1', service: 'h1-s1', date: '2027-03-09' }] })).json.state;
+  assert.equal(C.bookings.find((x) => x.id === b.id).guest, 'Dana');
+  C = (await c.put({ ...C, bookings: C.bookings.map((x) => (x.id === b.id ? { ...x, payBalance: true } : x)) })).json.state;
+  assert.equal(C.bookings.find((x) => x.id === b.id).deposit, b.total);
+  const s = await login('salon@beautybeauty.test'); let S = await s.get();
+  assert.ok(S.waitlist.some((w) => w.id === 'W-TEST1'));
+  const key = S.clients.find((x) => x.history.some((h) => h.id === b.id)).key;
+  S = (await s.put({ ...S, message: { key, text: 'See you soon' }, salons: S.salons.map((x) => (x.id === 's1' ? { ...x, slotStep: 30 } : x)) })).json.state;
+  assert.ok((await c.get()).notifs.some((n) => /See you soon/.test(n.text)));
+  assert.ok(S.audit.some((x) => x.action === 'Message sent') && S.audit.every((x) => x.role === 'seller'));
+  C = await c.get();
+  const odd = newBooking(C, { date: '2027-03-10', start: hm(10, 15), end: hm(11), items: [{ service: 'h1-s1', name: 'Hair styling', staff: 's1a', start: hm(10, 15), end: hm(11), price: 120, resource: 'Hair' }] });
+  assert.ok((await c.put({ ...C, bookings: [odd, ...C.bookings] })).json.errors.some((e) => /every 30/.test(e)));
+});
 test.after(() => server.close());

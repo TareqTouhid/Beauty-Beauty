@@ -22,6 +22,7 @@ export function validateBooking(b, ctx) {
   if (typeof b.date !== 'string' || !DATE_RE.test(b.date)) return 'Invalid date.';
   if (b.date < today) return 'This date is in the past.';
   if (!Array.isArray(b.items) || b.items.length < 1 || b.items.length > 8) return 'Choose between 1 and 8 services.';
+  if (salon.slotStep && b.start % salon.slotStep !== 0) return `Appointments here start every ${salon.slotStep} minutes.`;
   if (salon.closedDays?.includes(new Date(b.date + 'T00:00:00Z').getUTCDay())) return 'The salon is closed on this day.';
   if (salon.openTime !== undefined && (b.start < salon.openTime || b.end > salon.closeTime)) return 'This time is outside opening hours.';
 

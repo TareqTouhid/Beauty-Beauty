@@ -11,13 +11,13 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | Section | Existing | Partial | Missing | Total |
 |---|---|---|---|---|
 | Non-negotiable product rules (priority P0) | 12 | 6 | 2 | 20 |
-| Customer app | 24 | 23 | 6 | 53 |
-| Salon app | 30 | 26 | 13 | 69 |
+| Customer app | 25 | 24 | 4 | 53 |
+| Salon app | 33 | 30 | 6 | 69 |
 | Admin dashboard | 17 | 25 | 33 | 75 |
 | AI Concierge | 16 | 21 | 9 | 46 |
 | AI Evaluation Lab | 13 | 27 | 2 | 42 |
 | AI acceptance rules | 21 | 8 | 1 | 30 |
-| **All** | 133 | 136 | 66 | 335 |
+| **All** | 137 | 141 | 57 | 335 |
 
 ## Non-negotiable product rules (priority P0)
 
@@ -74,7 +74,7 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | CA-D3 | Date and time | Existing | Live slots |
 | CA-D4 | Reservation and conflicts | Partial | Atomic server check and 15 minute hold after a declined payment; no approval requests |
 | CA-D5 | Special requests | Existing | Note to salon |
-| CA-D6 | For another person, group, waitlist | Missing | None for customers |
+| CA-D6 | For another person, group, waitlist | Partial | Book for someone else by name and join a waitlist; no group booking |
 | CA-D7 | Review before checkout | Partial | Summary; policy not shown |
 | CA-D8 | Coupons | Existing | Server looks up the code for that salon |
 | CA-D9 | Availability to checkout handoff | Existing | Server revalidates on confirm |
@@ -93,7 +93,7 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | CA-F4 | Reschedule | Partial | Customer can move; salon can move with a reason and the customer may cancel free |
 | CA-F5 | Track progress | Existing | Live timeline and delays |
 | CA-F6 | Check in | Partial | 4-digit code; no self check-in or late handling |
-| CA-F7 | Pay outstanding amounts | Missing | No balance payment |
+| CA-F7 | Pay outstanding amounts | Existing | Pay the balance online |
 | CA-F8 | Rate and review | Existing | After completion |
 | CA-F9 | Book again | Existing | Book again from past appointments |
 | CA-G1 | Notifications | Partial | In-app centre; no channels or preferences |
@@ -107,7 +107,7 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | ID | Requirement | Status | Notes |
 |---|---|---|---|
 | SA-A1 | Register a business | Partial | Admin creates the account |
-| SA-A2 | Submit for verification | Missing | No documents or statuses |
+| SA-A2 | Submit for verification | Partial | Submit or resubmit for review; no document upload |
 | SA-A3 | Manage salon details | Partial | Name and description |
 | SA-A4 | Branches | Missing |  |
 | SA-A5 | Gallery | Missing |  |
@@ -125,7 +125,7 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | SA-C4 | Staff availability | Existing |  |
 | SA-C5 | Scheduling conflicts | Partial | Customers are told on suspension; shift changes not flagged |
 | SA-C6 | Appointment changes | Partial | Delay only |
-| SA-C7 | Slot configuration | Missing | Fixed 15 minute grid |
+| SA-C7 | Slot configuration | Existing | Start times every 15, 30 or 60 minutes |
 | SA-D1 | Receive booking requests | Existing | Requested status holds the slot |
 | SA-D2 | Confirm or decline | Existing | Confirm, or decline with a reason |
 | SA-D3 | Customer and service details | Partial | Name and services; no note shown to salon, no contact |
@@ -135,7 +135,7 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | SA-D7 | Monitor status and audit history | Partial | Status yes, history no |
 | SA-E1 | Verify arrival | Existing | Server checks the code |
 | SA-E2 | Check in | Existing |  |
-| SA-E3 | Waiting room queue | Missing |  |
+| SA-E3 | Waiting room queue | Existing | Waiting room list of checked-in customers |
 | SA-E4 | No-show | Partial | No grace period; fee is computed in the browser |
 | SA-E5 | Walk-ins | Partial | Books first free slot; no phone or start-now |
 | SA-E6 | Start service | Existing |  |
@@ -152,7 +152,7 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | SA-F6 | Coordinate professionals | Existing | Planner assigns per item |
 | SA-F7 | Staff lifecycle and access | Partial | Active or inactive |
 | SA-G1 | Create services | Existing |  |
-| SA-G2 | Edit descriptions | Missing | No description field |
+| SA-G2 | Edit descriptions | Existing | Service description |
 | SA-G3 | Prices | Partial | Fixed price; history lost on reload |
 | SA-G4 | Duration | Existing |  |
 | SA-G5 | Categories | Partial | Fixed list |
@@ -164,17 +164,17 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | SA-H3 | Booking details | Existing |  |
 | SA-H4 | Business notes | Existing | Private notes per salon |
 | SA-H5 | Segments and tags | Partial | Free-text tags; no segments |
-| SA-H6 | Customer communication | Missing | Delay notice only |
+| SA-H6 | Customer communication | Partial | One-way message to a customer |
 | SA-H7 | Duplicate customers | Missing |  |
 | SA-H8 | Restrictions | Existing | Block online booking, enforced by the server |
 | SA-I1 | Ratings and feedback | Partial | Rating, reviews and report; no salon replies |
 | SA-I2 | Notification management | Partial | Feed only |
-| SA-I3 | Reports | Missing |  |
+| SA-I3 | Reports | Partial | Bookings and value by service with CSV |
 | SA-I4 | Salon settings | Partial | Name and description |
 | SA-I5 | Finances and payouts | Partial | Simulated ledger; no payout view |
 | SA-I6 | Subscription plan | Missing | Not confirmed as core |
 | SA-I7 | Integrations | Missing |  |
-| SA-I8 | Audit history and security | Missing |  |
+| SA-I8 | Audit history and security | Partial | Salon sees its own activity; no sign-in history |
 
 ## Admin dashboard
 
