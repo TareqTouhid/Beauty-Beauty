@@ -208,4 +208,55 @@ test('a late cancellation keeps the fee agreed at booking time', async () => {
   assert.ok(r.json.state.ledger.some((l) => l.booking === b.id && /Cancellation fee/.test(l.type) && l.amount === 20));
   assert.ok(r.json.state.ledger.some((l) => l.booking === b.id && /Release/.test(l.type) && l.amount === 100));
 });
+
+test('verification and listing are separate, decisions need a reason and are audited', async () => {
+  const a = await login('admin@beautybeauty.test'); let S = await a.get();
+  const set = async (patch) => { const r = await a.put({ ...S, salons: S.salons.map((x) => (x.id === 's3' ? { ...x, ...patch } : x)) }); S = r.json.state; return r.json.errors; };
+  assert.ok((await set({ listing: 'Suspended' })).some((e) => /reason/i.test(e)));
+  assert.deepEqual(await set({ listing: 'Suspended', reason: 'Complaint under review' }), []);
+  const s3 = S.salons.find((x) => x.id === 's3');
+  assert.equal(s3.verification, 'Approved'); assert.equal(s3.approved, false);
+  assert.ok(S.audit.some((x) => x.action === 'Salon status' && x.target === 's3'));
+  assert.ok((await set({ verification: 'Rejected', listing: 'Listed', reason: 'x' })).some((e) => /verified/i.test(e)));
+  assert.deepEqual(await set({ listing: 'Listed', reason: 'Cleared' }), []);
+  const c = await login('customer@beautybeauty.test'); assert.equal((await c.get()).audit.length, 0);
+});
+test('support cases follow their own lifecycle', async () => {
+  const c = await login('customer@beautybeauty.test'); let S = await c.get();
+  await c.put({ ...S, issues: [{ id: 'T-CASE1', subject: 'Late', detail: 'Waited', status: 'Closed' }, ...S.issues] });
+  const a = await login('admin@beautybeauty.test'); S = await a.get();
+  assert.equal(S.issues.find((i) => i.id === 'T-CASE1').status, 'New');
+  const move = async (status, reply) => { const r = await a.put({ ...S, issues: S.issues.map((i) => (i.id === 'T-CASE1' ? { ...i, status, reply } : i)) }); S = r.json.state; return r.json.errors; };
+  assert.ok((await move('Closed')).length);
+  assert.deepEqual(await move('Resolved', 'Sorry about that'), []);
+  assert.deepEqual(await move('Closed', 'Sorry about that'), []);
+  assert.ok((await c.get()).notifs.some((n) => /T-CASE1/.test(n.text)));
+});
+test('refunds and payouts are separate processes with server-checked amounts', async () => {
+  const c = await login('customer@beautybeauty.test'); let S = await c.get();
+  const ask = (amount, id) => c.put({ ...S, refunds: [{ id, booking: 'BB-0992', amount, reason: 'Chipped' }, ...S.refunds] });
+  let r = await ask(500, 'RF-TOOBIG'); assert.ok(r.json.errors.some((e) => /more than was paid/.test(e)));
+  r = await ask(30, 'RF-OK1'); assert.deepEqual(r.json.errors, []);
+  const a = await login('admin@beautybeauty.test'); S = await a.get();
+  const before = S.balances.s1.outstanding;
+  const step = async (key, id, status) => { const x = await a.put({ ...S, [key]: S[key].map((v) => (v.id === id ? { ...v, status } : v)) }); S = x.json.state; return x.json.errors; };
+  assert.ok((await step('refunds', 'RF-OK1', 'Succeeded')).length, 'no skipping steps');
+  for (const st of ['Under review', 'Approved', 'Processing', 'Succeeded']) assert.deepEqual(await step('refunds', 'RF-OK1', st), []);
+  const b = S.bookings.find((x) => x.id === 'BB-0992');
+  assert.equal(b.status, 'Completed'); assert.equal(b.payment, 'Partially refunded');
+  assert.ok(S.balances.s1.outstanding < before);
+  let x = await a.put({ ...S, payouts: [{ id: 'PO-BIG', salon: 's1', amount: 1e6 }] }); assert.ok(x.json.errors.length);
+  x = await a.put({ ...S, payouts: [{ id: 'PO-ONE', salon: 's1', amount: S.balances.s1.outstanding }] }); assert.deepEqual(x.json.errors, []);
+  S = x.json.state; assert.equal(S.balances.s1.outstanding, 0);
+  for (const st of ['Processing', 'Paid']) assert.deepEqual(await step('payouts', 'PO-ONE', st), []);
+});
+test('categories are central: services must use one the admin manages', async () => {
+  const s = await login('salon@beautybeauty.test'); let S = await s.get();
+  const svc = { id: 'service-brow', salon: 's1', name: 'Brow shaping', category: 'Brows', duration: 30, price: 60, active: true, resource: 'Brows' };
+  assert.ok((await s.put({ ...S, services: [...S.services, svc] })).json.errors.length);
+  const a = await login('admin@beautybeauty.test'); const A = await a.get();
+  await a.put({ ...A, categories: [...A.categories, 'Brows'] });
+  S = await s.get();
+  assert.deepEqual((await s.put({ ...S, services: [...S.services, svc] })).json.errors, []);
+});
 test.after(() => server.close());

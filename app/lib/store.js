@@ -5,6 +5,8 @@ import { readFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { validateBooking, isLive, cancellationFee, SELLER_TRANSITIONS } from './booking.js';
 
+import { DEFAULT_CATEGORIES, VERIFICATION, LISTING, salonStatus, caseStatus, canMoveCase, REFUND_NEXT, PAYOUT_NEXT, collected, salonBalance } from './governance.js';
+
 const SEED = JSON.parse(readFileSync(new URL('./seed.json', import.meta.url), 'utf8'));
 export const TODAY = process.env.BB_TODAY || '2027-01-24';
 
@@ -91,6 +93,13 @@ export class Store {
   setKv(k, v) { this.q('INSERT INTO kv VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').run(k, JSON.stringify(v)); }
   strip(o) { const { __id, __owner, __salon, __at, ...rest } = o; return rest; }
 
+  categories() { return this.getKv('categories', DEFAULT_CATEGORIES); }
+  /** Append-only record of privileged actions. Nothing in the API can edit or delete it. */
+  audit(user, action, target, detail = '') {
+    const id = rid('A-', 10);
+    this.put('audit', id, { id, at: new Date().toISOString(), actor: user.name, role: user.role, action, target, detail: clip(detail, 300) }, null, user.id);
+  }
+
   // ---------- users / sessions ----------
   userByEmail(e) { return this.q('SELECT * FROM users WHERE email=?').get(String(e).trim().toLowerCase()); }
   userById(id) { return this.q('SELECT * FROM users WHERE id=?').get(id); }
@@ -106,7 +115,7 @@ export class Store {
     return this.userById(id);
   }
   /** Admin-only: creates a (pending) salon plus its owner login. Returns the one-time temporary password. */
-  createSalonAccount({ email, ownerName, salonName, area }) {
+  createSalonAccount({ email, ownerName, salonName, area }, actor = null) {
     email = String(email || '').trim().toLowerCase();
     ownerName = clip(ownerName, 80).trim(); salonName = clip(salonName, 80).trim(); area = clip(area, 60).trim();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 120) throw new Error('Enter a valid email address.');
@@ -116,8 +125,9 @@ export class Store {
     const password = randomBytes(9).toString('base64url');
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      this.put('salons', salonId, { id: salonId, name: salonName, area: area || 'Riyadh', distance: '—', photo: 'salon', rating: 0, approved: false, description: 'New salon — awaiting verification.' }, null);
+      this.put('salons', salonId, { id: salonId, name: salonName, area: area || 'Riyadh', distance: '—', photo: 'salon', rating: 0, approved: false, verification: 'Submitted', listing: 'Unlisted', description: 'New salon — awaiting verification.' }, null);
       this.q('INSERT INTO users(id,email,name,role,pw,salon,created) VALUES(?,?,?,?,?,?,?)').run(rid('u-', 10), email, ownerName, 'seller', hashPassword(password), salonId, new Date().toISOString());
+      if (actor) this.audit(actor, 'Salon account created', salonId, salonName);
       this.db.exec('COMMIT');
     } catch (e) { try { this.db.exec('ROLLBACK'); } catch {} throw e; }
     return { email, password, salon: salonId };
@@ -152,7 +162,7 @@ export class Store {
     this.expireHolds();
     const role = user.role, me = user.id;
     const D = (c) => this.all(c);
-    const salons = D('salons').map((s) => this.strip(s)).reverse();
+    const salons = D('salons').map((s) => ({ ...this.strip(s), ...salonStatus(s) })).reverse();
     const services = D('services').map((s) => this.strip(s)).reverse();
     const staff = D('staff').map((s) => this.strip(s)).reverse();
     const bookingsAll = D('bookings');
@@ -165,7 +175,7 @@ export class Store {
     });
     const visBookingIds = new Set(bookings.filter((b) => b.owner !== 'other' || role === 'admin').map((b) => b.id));
     const issues = D('issues').filter((i) => role === 'admin' || i.__owner === me || (role === 'seller' && i.__owner === user.salon))
-      .map((i) => ({ ...this.strip(i), owner: i.__owner === me ? 'demo' : i.__owner }));
+      .map((i) => ({ ...this.strip(i), status: caseStatus(i.status), owner: i.__owner === me ? 'demo' : i.__owner }));
     const reviews = D('reviews').filter((r) => role === 'admin' || !r.hidden).map((r) => this.strip(r));
     const ledger = D('ledger').filter((l) => role === 'admin' || visBookingIds.has(l.booking)).map((l) => this.strip(l));
     const waitlist = D('waitlist').filter((w) => role === 'admin' || (role === 'seller' && w.__salon === user.salon)).map((w) => this.strip(w));
@@ -173,7 +183,16 @@ export class Store {
       .map((n) => ({ id: n.id, role: n.role, text: n.text, read: !!n.read }));
     const coupons = role === 'customer' ? D('coupons').filter((c) => c.active).map((c) => this.strip(c)) : D('coupons').filter((c) => role === 'admin' || c.salon === user.salon).map((c) => this.strip(c));
     const favorites = this.q('SELECT salon_id FROM favorites WHERE user_id=?').all(me).map((r) => r.salon_id);
+    const refunds = D('refunds').filter((r) => role === 'admin' || visBookingIds.has(r.booking)).map((r) => this.strip(r));
+    const payouts = D('payouts').filter((p) => role === 'admin' || (role === 'seller' && p.salon === user.salon)).map((p) => this.strip(p));
+    const priceHistory = role === 'customer' ? [] : D('pricehistory').filter((p) => role === 'admin' || p.salon === user.salon).map((p) => this.strip(p)).reverse();
+    let balances = {};
+    if (role !== 'customer') {
+      const allLedger = D('ledger'), allPayouts = D('payouts'), commission = this.getKv('settings', SEED.settings).commission;
+      for (const s of salons) if (role === 'admin' || s.id === user.salon) balances[s.id] = salonBalance(s.id, bookingsAll, allLedger, allPayouts, commission);
+    }
     return {
+      refunds, payouts, priceHistory, balances, categories: this.categories(), audit: role === 'admin' ? D('audit').slice(0, 200).map((a) => this.strip(a)) : [],
       salons: role === 'customer' ? salons.filter((s) => s.approved) : salons,
       services, staff, bookings, coupons, issues, reviews, ledger, waitlist, notifs, favorites,
       profile: { name: user.name, email: user.email, phone: user.phone || '' },
@@ -294,12 +313,15 @@ export class Store {
       const myCatalog = (o) => role === 'admin' || (role === 'seller' && o.salon === ownSalon);
       for (const s of list('services')) {
         if (!s || typeof s.id !== 'string' || !myCatalog(s) || !salons.has(s.salon)) continue;
-        const ok = isNum(s.price) && s.price >= 0 && s.price <= 100000 && isNum(s.duration) && s.duration >= 5 && s.duration <= 480 && typeof s.name === 'string' && s.name.trim();
+        const ok = this.categories().includes(s.category) && isNum(s.price) && s.price >= 0 && s.price <= 100000 && isNum(s.duration) && s.duration >= 5 && s.duration <= 480 && typeof s.name === 'string' && s.name.trim();
         const old = services.get(s.id);
         if (old && old.salon !== s.salon) continue;
         if (!ok) { err('Invalid service details.'); continue; }
         const n = { id: s.id, salon: s.salon, name: clip(s.name, 80), category: clip(s.category, 30), duration: Math.round(s.duration), price: s.price, photo: clip(s.photo || old?.photo || 'beauty', 20), active: !!s.active, resource: clip(s.resource || s.category, 30) };
-        if (!old || JSON.stringify(this.strip(old)) !== JSON.stringify(n)) this.put('services', n.id, n, n.salon);
+        if (old && JSON.stringify(this.strip(old)) === JSON.stringify(n)) continue;
+        this.put('services', n.id, n, n.salon);
+        if (old && old.price !== n.price) { const id = rid('PH-', 8); this.put('pricehistory', id, { id, salon: n.salon, service: n.name, old: old.price, new: n.price, date: TODAY }, n.salon); }
+        if (role === 'admin') this.audit(user, 'Service changed', n.id, `${n.name}: ${n.price} SAR, ${n.active ? 'active' : 'archived'}`);
       }
       const minOK = (x) => isNum(x) && x >= 0 && x <= 1440;
       for (const s of list('staff')) {
@@ -307,7 +329,7 @@ export class Store {
         const old = staff.get(s.id);
         if (old && old.salon !== s.salon) continue;
         if (!(minOK(s.start) && minOK(s.end) && s.start < s.end && minOK(s.breakStart) && minOK(s.breakEnd) && Array.isArray(s.skills) && typeof s.name === 'string' && s.name.trim())) { err('Invalid staff details.'); continue; }
-        const n = { id: s.id, salon: s.salon, name: clip(s.name, 80), photo: clip(s.photo || old?.photo || 'portrait1', 20), skills: s.skills.slice(0, 12).map((x) => clip(x, 30)), start: s.start, end: s.end, breakStart: s.breakStart, breakEnd: s.breakEnd, active: !!s.active };
+        const n = { id: s.id, salon: s.salon, name: clip(s.name, 80), photo: clip(s.photo || old?.photo || 'portrait1', 20), skills: s.skills.filter((x) => this.categories().includes(x)), start: s.start, end: s.end, breakStart: s.breakStart, breakEnd: s.breakEnd, active: !!s.active };
         if (!old || JSON.stringify(this.strip(old)) !== JSON.stringify(n)) this.put('staff', n.id, n, n.salon);
       }
       for (const c of list('coupons')) {
@@ -320,15 +342,38 @@ export class Store {
       for (const s of list('salons')) {
         const old = salons.get(s?.id);
         if (!old) continue;
-        if (role === 'admin') this.put('salons', old.id, { ...this.strip(old), approved: !!s.approved, name: clip(s.name, 80) || old.name }, null);
-        else if (role === 'seller' && old.id === ownSalon) this.put('salons', old.id, { ...this.strip(old), name: clip(s.name, 80).trim() || old.name, description: clip(s.description, 500) }, null);
+        const before = { ...this.strip(old), ...salonStatus(old) };
+        const next = { ...before };
+        if (role === 'admin') {
+          next.name = clip(s.name, 80) || old.name;
+          let verification = VERIFICATION.includes(s.verification) ? s.verification : before.verification;
+          let listing = LISTING.includes(s.listing) ? s.listing : before.listing;
+          // A plain approve/suspend toggle maps onto the two statuses.
+          if (verification === before.verification && listing === before.listing && !!s.approved !== before.approved) {
+            if (s.approved) { verification = 'Approved'; listing = 'Listed'; } else listing = 'Suspended';
+          }
+          if (listing === 'Listed' && verification !== 'Approved') { if (before.listing === 'Listed') listing = 'Unlisted'; else { err('Only a verified salon can be listed.'); continue; } }
+          const reason = s.reason !== old.reason ? clip(s.reason, 300).trim() : '';
+          const moved = verification !== before.verification || listing !== before.listing;
+          if (moved && (listing === 'Suspended' && before.listing !== 'Suspended' || ['Rejected', 'More info required'].includes(verification) && verification !== before.verification) && !reason && s.verification) { err('Give a reason for this decision.'); continue; }
+          Object.assign(next, { verification, listing }, salonStatus({ verification, listing }));
+          if (moved) {
+            next.reason = reason;
+            this.audit(user, 'Salon status', old.id, `${before.verification}/${before.listing} to ${verification}/${listing}${reason ? ': ' + reason : ''}`);
+            notifySalon(old.id, `Your salon is now ${verification.toLowerCase()} and ${listing.toLowerCase()}.${reason ? ' ' + reason : ''}`);
+            // Existing bookings are not silently cancelled; affected customers are told.
+            if (before.approved && !next.approved) for (const b of current.values()) if (b.salon === old.id && b.status === 'Confirmed' && b.date >= TODAY) notifyUser(b.__owner, `${old.name} is not taking new bookings. ${b.id} on ${b.date} is under review.`);
+          }
+        } else if (role === 'seller' && old.id === ownSalon) Object.assign(next, { name: clip(s.name, 80).trim() || old.name, description: clip(s.description, 500) });
+        else continue;
+        if (JSON.stringify(next) !== JSON.stringify(before)) this.put('salons', old.id, next, null);
       }
 
       // --- reviews / issues / waitlist / notifications / favourites / profile / settings ---
       const reviews = this.all('reviews');
       for (const r of list('reviews')) {
         const ex = reviews.find((x) => x.booking === r?.booking);
-        if (ex) { if (role === 'admin' && !!r.hidden !== !!ex.hidden) this.put('reviews', ex.booking, { ...this.strip(ex), hidden: !!r.hidden }, ex.salon); continue; }
+        if (ex) { if (role === 'admin' && !!r.hidden !== !!ex.hidden) { this.put('reviews', ex.booking, { ...this.strip(ex), hidden: !!r.hidden }, ex.salon); this.audit(user, r.hidden ? 'Review hidden' : 'Review restored', ex.booking); } continue; }
         const b = current.get(r?.booking);
         if (role !== 'customer' || !b || b.__owner !== user.id || b.status !== 'Completed' || !isNum(r.rating) || r.rating < 1 || r.rating > 5) continue;
         this.put('reviews', b.id, { booking: b.id, salon: b.salon, rating: Math.round(r.rating), text: clip(r.text, 1000) }, b.salon, user.id);
@@ -336,20 +381,91 @@ export class Store {
       const rs = this.all('reviews').filter((r) => !r.hidden);
       for (const [id, sal] of salons) {
         const mine = rs.filter((r) => r.salon === id);
-        if (mine.length) { const avg = Math.round(mine.reduce((a, r) => a + r.rating, 0) / mine.length * 10) / 10; if (avg !== sal.rating) this.put('salons', id, { ...this.strip(sal), rating: avg }); }
+        if (!mine.length) continue;
+        const avg = Math.round(mine.reduce((a, r) => a + r.rating, 0) / mine.length * 10) / 10;
+        const fresh = this.all('salons').find((x) => x.id === id);
+        if (fresh && avg !== fresh.rating) this.put('salons', id, { ...this.strip(fresh), rating: avg });
       }
       const issues = new Map(this.all('issues').map((i) => [i.id, i]));
       for (const i of list('issues')) {
         const ex = issues.get(i?.id);
-        if (ex) { if (role === 'admin' && ['Open', 'Resolved'].includes(i.status)) this.put('issues', ex.id, { ...this.strip(ex), status: i.status }, null, ex.__owner); continue; }
+        if (ex) {
+          if (role !== 'admin') continue;
+          const from = caseStatus(ex.status), reply = i.reply !== ex.reply ? clip(i.reply, 1000).trim() : '';
+          const moving = i.status && caseStatus(i.status) !== from;
+          if (moving && !canMoveCase(from, i.status)) { err(`A case cannot move from ${from} to ${clip(i.status, 20)}.`); continue; }
+          if (!moving && !reply) continue;
+          let n = { ...this.strip(ex), status: moving ? i.status : from };
+          if (moving) n = logged(n, role, n.status);
+          if (reply) n = logged({ ...n, reply }, role, 'Reply', reply);
+          this.put('issues', ex.id, n, null, ex.__owner);
+          this.audit(user, 'Case updated', ex.id, moving ? `${from} to ${n.status}` : 'Reply sent');
+          const owner = this.userById(ex.__owner);
+          if (owner) notifyUser(owner.id, `Support case ${ex.id}: ${reply || n.status}`); else notifySalon(ex.__owner, `Support case ${ex.id}: ${reply || n.status}`);
+          continue;
+        }
         if (role === 'admin' || !/^T-[A-Z0-9]{3,12}$/.test(String(i?.id))) continue;
         const owner = role === 'customer' ? user.id : ownSalon;
-        this.put('issues', i.id, { id: i.id, subject: clip(i.subject, 120), detail: clip(i.detail, 1000), status: 'Open' }, null, owner);
+        this.put('issues', i.id, logged({ id: i.id, subject: clip(i.subject, 120), detail: clip(i.detail, 1000), status: 'New' }, role, 'New'), null, owner);
       }
       for (const w of list('waitlist')) {
         const ex = this.all('waitlist').find((x) => x.id === w?.id);
         if (ex && (role === 'admin' || (role === 'seller' && ex.__salon === ownSalon)) && ['Waiting', 'Booked', 'Cancelled'].includes(w.status)) this.put('waitlist', ex.id, { ...this.strip(ex), status: w.status }, ex.__salon);
       }
+      // --- refunds: their own record and lifecycle, separate from booking status and payouts ---
+      const refunds = new Map(this.all('refunds').map((r) => [r.id, r]));
+      for (const r of list('refunds')) {
+        const ex = refunds.get(r?.id);
+        if (!ex) {
+          const b = current.get(r?.booking);
+          if (role !== 'customer' || !b || b.__owner !== user.id || !/^RF-[A-Z0-9]{3,12}$/.test(String(r.id))) continue;
+          const open = [...refunds.values()].filter((x) => x.booking === b.id && !['Rejected', 'Succeeded'].includes(x.status)).reduce((n, x) => n + x.amount, 0);
+          const max = collected(b.id, this.all('ledger')) - open;
+          if (!isNum(r.amount) || r.amount <= 0 || r.amount > max + 0.001) { err('The refund amount is more than was paid for this booking.'); continue; }
+          if (!clip(r.reason, 500).trim()) { err('Give a reason for the refund request.'); continue; }
+          const n = logged({ id: r.id, booking: b.id, salon: b.salon, amount: r.amount, reason: clip(r.reason, 500).trim(), status: 'Requested' }, role, 'Requested');
+          this.put('refunds', n.id, n, b.salon, user.id); refunds.set(n.id, n);
+          notifySalon(b.salon, `Refund requested for ${b.id}.`);
+          continue;
+        }
+        if (role !== 'admin' || r.status === ex.status) continue;
+        if (!REFUND_NEXT[ex.status]?.includes(r.status)) { err(`A refund cannot move from ${ex.status} to ${clip(r.status, 20)}.`); continue; }
+        this.put('refunds', ex.id, logged({ ...this.strip(ex), status: r.status }, role, r.status), ex.__salon, ex.__owner);
+        this.audit(user, 'Refund', ex.id, `${ex.status} to ${r.status}`);
+        notifyUser(ex.__owner, `Refund for ${ex.booking}: ${r.status.toLowerCase()}.`);
+        const b = current.get(ex.booking);
+        if (r.status === 'Succeeded' && b) {
+          ledger(b, 'Refund (demo)', ex.amount);
+          const { __id, __owner, __salon, __at, ...cur } = this.all('bookings').find((x) => x.id === b.id);
+          const left = collected(b.id, this.all('ledger'));
+          this.put('bookings', cur.id, logged({ ...cur, payment: left > 0 ? 'Partially refunded' : 'Refunded' }, role, 'Refunded', `${ex.amount} SAR`), __salon, __owner);
+        }
+      }
+
+      // --- payouts: what the platform pays a salon. Admin only; the amount is capped by the server. ---
+      if (role === 'admin') {
+        const payouts = new Map(this.all('payouts').map((p) => [p.id, p]));
+        for (const p of list('payouts')) {
+          const ex = payouts.get(p?.id);
+          if (!ex) {
+            if (!salons.has(p?.salon) || !/^PO-[A-Z0-9]{3,12}$/.test(String(p.id)) || !isNum(p.amount)) continue;
+            const bal = salonBalance(p.salon, this.all('bookings'), this.all('ledger'), this.all('payouts'), settings.commission);
+            if (p.amount <= 0 || p.amount > bal.outstanding + 0.001) { err('The payout is more than is outstanding.'); continue; }
+            this.put('payouts', p.id, logged({ id: p.id, salon: p.salon, amount: p.amount, date: TODAY, status: 'Scheduled' }, role, 'Scheduled'), p.salon);
+            this.audit(user, 'Payout scheduled', p.id, `${p.amount} SAR to ${p.salon}`);
+          } else if (p.status !== ex.status) {
+            if (!PAYOUT_NEXT[ex.status]?.includes(p.status)) { err(`A payout cannot move from ${ex.status} to ${clip(p.status, 20)}.`); continue; }
+            this.put('payouts', ex.id, logged({ ...this.strip(ex), status: p.status }, role, p.status), ex.__salon);
+            this.audit(user, 'Payout', ex.id, `${ex.status} to ${p.status}`);
+            notifySalon(ex.salon, `Payout ${ex.id}: ${p.status.toLowerCase()}.`);
+          }
+        }
+        // Categories can be added, never removed, so existing services keep a valid category.
+        const have = this.categories();
+        const added = list('categories').map((c) => clip(c, 30).trim()).filter((c) => c && c !== 'All' && /^[\p{L}][\p{L}\p{N} &-]*$/u.test(c) && !have.some((h) => h.toLowerCase() === c.toLowerCase()));
+        if (added.length) { this.setKv('categories', [...have, ...new Set(added)].slice(0, 30)); this.audit(user, 'Category added', 'taxonomy', added.join(', ')); }
+      }
+
       const myNotifs = new Map(this.all('notifs').map((n) => [n.id, n]));
       for (const n of list('notifs')) {
         const ex = myNotifs.get(n?.id);
@@ -368,7 +484,10 @@ export class Store {
       }
       if (role === 'admin') {
         const s = inc.settings;
-        if (s && isNum(s.commission) && isNum(s.cancelHours) && isNum(s.deposit) && s.commission >= 0 && s.commission <= 100 && s.cancelHours >= 0 && s.cancelHours <= 720 && s.deposit >= 0 && s.deposit <= 10000) this.setKv('settings', { commission: s.commission, cancelHours: s.cancelHours, deposit: s.deposit });
+        if (s && isNum(s.commission) && isNum(s.cancelHours) && isNum(s.deposit) && s.commission >= 0 && s.commission <= 100 && s.cancelHours >= 0 && s.cancelHours <= 720 && s.deposit >= 0 && s.deposit <= 10000) {
+          const n = { commission: s.commission, cancelHours: s.cancelHours, deposit: s.deposit };
+          if (JSON.stringify(n) !== JSON.stringify(settings)) { this.setKv('settings', n); this.audit(user, 'Policy changed', 'settings', `${JSON.stringify(settings)} to ${JSON.stringify(n)}`); }
+        }
         if (inc.evalRun && typeof inc.evalRun === 'object' && Array.isArray(inc.evalRun.results) && JSON.stringify(inc.evalRun).length < 600000) {
           const prev = this.getKv('evalRun');
           if (!prev || prev.at !== inc.evalRun.at) {
