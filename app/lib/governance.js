@@ -26,13 +26,15 @@ export const PAYOUT_NEXT = { Scheduled: ['Processing'], Processing: ['Paid', 'Fa
 const money = (n) => Math.round(n * 100) / 100;
 /** Money collected for a booking, less refunds already paid back. */
 export function collected(bookingId, ledger) {
-  return money(ledger.filter((l) => l.booking === bookingId).reduce((n, l) => n + (/^Capture|fee/.test(l.type) ? l.amount : /^Refund/.test(l.type) ? -l.amount : 0), 0));
+  return money(ledger.filter((l) => l.booking === bookingId).reduce((n, l) => n + (/^(Capture|Collected)|fee/.test(l.type) ? l.amount : /^Refund/.test(l.type) ? -l.amount : 0), 0));
 }
 /** What the platform owes a salon, using the commission agreed on each booking. */
 export function salonBalance(salon, bookings, ledger, payouts, commission) {
   let captured = 0, net = 0;
   for (const b of bookings.filter((x) => x.salon === salon)) {
-    const c = collected(b.id, ledger);
+    // Money the salon took at its own counter is not owed to it by the platform.
+    const atSalon = ledger.filter((l) => l.booking === b.id && /^Collected/.test(l.type)).reduce((n, l) => n + l.amount, 0);
+    const c = Math.max(0, collected(b.id, ledger) - atSalon);
     captured += c; net += c * (1 - (b.policy?.commission ?? commission) / 100);
   }
   const paid = payouts.filter((p) => p.salon === salon && p.status !== 'Failed').reduce((n, p) => n + p.amount, 0);

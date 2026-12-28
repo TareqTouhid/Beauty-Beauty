@@ -4,7 +4,7 @@
 // availability or price.
 
 export const BUFFER_MIN = 10;
-export const LIVE_STATUSES_EXCLUDED = ['Cancelled', 'No-show', 'Completed'];
+export const LIVE_STATUSES_EXCLUDED = ['Cancelled', 'Declined', 'No-show', 'Completed'];
 export const isLive = (b) => !LIVE_STATUSES_EXCLUDED.includes(b.status);
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const num = (x) => typeof x === 'number' && Number.isFinite(x);
@@ -22,6 +22,8 @@ export function validateBooking(b, ctx) {
   if (typeof b.date !== 'string' || !DATE_RE.test(b.date)) return 'Invalid date.';
   if (b.date < today) return 'This date is in the past.';
   if (!Array.isArray(b.items) || b.items.length < 1 || b.items.length > 8) return 'Choose between 1 and 8 services.';
+  if (salon.closedDays?.includes(new Date(b.date + 'T00:00:00Z').getUTCDay())) return 'The salon is closed on this day.';
+  if (salon.openTime !== undefined && (b.start < salon.openTime || b.end > salon.closeTime)) return 'This time is outside opening hours.';
 
   let prev = null;
   let sum = 0;
@@ -76,6 +78,7 @@ export function validateBooking(b, ctx) {
 
 /** Allowed salon-side status transitions and the payment state each one produces. */
 export const SELLER_TRANSITIONS = {
+  Requested: { Confirmed: null, Declined: 'Released' },
   Confirmed: { 'Checked in': 'Captured', 'No-show': 'Released' },
   'Checked in': { 'In service': null },
   'In service': { Completed: null },

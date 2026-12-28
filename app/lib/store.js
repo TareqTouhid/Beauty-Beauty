@@ -93,6 +93,8 @@ export class Store {
   setKv(k, v) { this.q('INSERT INTO kv VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').run(k, JSON.stringify(v)); }
   strip(o) { const { __id, __owner, __salon, __at, ...rest } = o; return rest; }
 
+  // Only optional messages can be switched off; booking, payment and security notices are always delivered.
+  prefs(userId) { return { reviews: true, offers: true, ...this.getKv('prefs:' + userId, {}) }; }
   categories() { return this.getKv('categories', DEFAULT_CATEGORIES); }
   /** Append-only record of privileged actions. Nothing in the API can edit or delete it. */
   audit(user, action, target, detail = '') {
@@ -173,7 +175,8 @@ export class Store {
       return { id: b.id, salon: b.salon, owner: 'other', customer: '', date: b.date, start: b.start, end: b.end, status: b.status, delay: b.delay || 0, total: 0, payment: '', code: '',
         items: b.items.map((i) => ({ service: i.service, name: '', staff: i.staff, start: i.start, end: i.end, price: 0, resource: i.resource })) };
     });
-    const visBookingIds = new Set(bookings.filter((b) => b.owner !== 'other' || role === 'admin').map((b) => b.id));
+    // A salon sees the money and refunds of its own bookings, including customers'.
+    const visBookingIds = new Set(bookings.filter((b) => role === 'admin' || (role === 'seller' ? b.salon === user.salon : b.owner !== 'other')).map((b) => b.id));
     const issues = D('issues').filter((i) => role === 'admin' || i.__owner === me || (role === 'seller' && i.__owner === user.salon))
       .map((i) => ({ ...this.strip(i), status: caseStatus(i.status), owner: i.__owner === me ? 'demo' : i.__owner }));
     const reviews = D('reviews').filter((r) => role === 'admin' || !r.hidden).map((r) => this.strip(r));
@@ -195,7 +198,7 @@ export class Store {
       refunds, payouts, priceHistory, balances, categories: this.categories(), audit: role === 'admin' ? D('audit').slice(0, 200).map((a) => this.strip(a)) : [],
       salons: role === 'customer' ? salons.filter((s) => s.approved) : salons,
       services, staff, bookings, coupons, issues, reviews, ledger, waitlist, notifs, favorites,
-      profile: { name: user.name, email: user.email, phone: user.phone || '' },
+      profile: { name: user.name, email: user.email, phone: user.phone || '', prefs: this.prefs(user.id) },
       seller: user.salon || '', evalRun: role === 'admin' ? this.getKv('evalRun') : null, evalHistory: role === 'admin' ? this.getKv('evalHistory', []) : [],
       settings: this.getKv('settings', SEED.settings),
     };
@@ -217,7 +220,7 @@ export class Store {
       const coupons = this.all('coupons');
       const list = (k) => (Array.isArray(inc[k]) ? inc[k].slice(0, 2000) : []);
       const notifySalon = (salon, text) => this.put('notifs', rid('N'), { role: 'seller', text, read: false, salon }, null, null, Date.now());
-      const notifyUser = (uid, text) => uid && this.put('notifs', rid('N'), { role: 'customer', text, read: false, user: uid }, null, null, Date.now());
+      const notifyUser = (uid, text, optional) => uid && (!optional || this.prefs(uid)[optional]) && this.put('notifs', rid('N'), { role: 'customer', text, read: false, user: uid }, null, null, Date.now());
       const ownSalon = user.salon;
       const settings = this.getKv('settings', SEED.settings);
       const currentPolicy = { cancelHours: settings.cancelHours, fee: settings.deposit, commission: settings.commission };
@@ -238,7 +241,7 @@ export class Store {
           const nb = {
             id: raw.id, salon: raw.salon, customer: isCust ? user.name : clip(raw.customer || 'Walk-in', 60), date: raw.date, start: raw.start, end: raw.end,
             items: Array.isArray(raw.items) ? raw.items.map((i) => ({ service: i.service, name: services.get(i.service)?.name ?? '', staff: i.staff, start: i.start, end: i.end, price: i.price, resource: i.resource })) : [],
-            total: raw.total, status: isCust ? (raw.sim === 'fail' ? 'Payment pending' : 'Confirmed') : (['Confirmed', 'Checked in'].includes(raw.status) ? raw.status : 'Confirmed'),
+            total: raw.total, status: isCust ? (raw.sim === 'fail' ? 'Payment pending' : salons.get(raw.salon)?.confirmMode === 'request' ? 'Requested' : 'Confirmed') : (['Confirmed', 'Checked in'].includes(raw.status) ? raw.status : 'Confirmed'),
             payment: isCust ? (raw.sim === 'fail' ? 'Payment failed' : raw.payment === 'Deposit authorized' ? 'Deposit authorized' : 'Authorized') : clip(raw.payment || 'Pay at salon', 30),
             code: isCust ? String(1000 + (randomBytes(2).readUInt16BE() % 9000)) : '0000', delay: 0, note: clip(raw.note, 300),
           };
@@ -257,7 +260,7 @@ export class Store {
           if (isCust) ledger(nb, failed ? 'Payment failed (demo)' : 'Authorization (demo)', failed ? 0 : (nb.deposit ?? nb.total));
           if (failed) { notifyUser(user.id, `Payment for ${nb.id} was declined (simulated). Your time is held for 15 minutes — retry from Appointments.`); continue; }
           notifySalon(nb.salon, `New booking ${nb.id} — ${nb.date} ${String(Math.floor(nb.start / 60)).padStart(2, '0')}:${String(nb.start % 60).padStart(2, '0')}`);
-          if (isCust) notifyUser(user.id, `You're booked at ${salons.get(nb.salon).name}!`);
+          if (isCust) notifyUser(user.id, nb.status === 'Requested' ? `Request sent to ${salons.get(nb.salon).name}. You will hear when the salon confirms.` : `You're booked at ${salons.get(nb.salon).name}!`);
           continue;
         }
         const { __id, __owner, __salon, __at, ...cur } = ex;
@@ -265,7 +268,7 @@ export class Store {
         if (role === 'customer' && __owner === user.id && cur.status === 'Payment pending') {
           if (raw.status === 'Cancelled') { next = logged({ ...next, status: 'Cancelled', payment: 'Released' }, role, 'Cancelled', 'Before payment'); delete next.heldUntil; changed = true; }
           else if (raw.retry === 'success') {
-            next.status = 'Confirmed'; next.payment = (cur.deposit ?? cur.total) < cur.total ? 'Deposit authorized' : 'Authorized'; delete next.heldUntil; changed = true;
+            next.status = salons.get(cur.salon)?.confirmMode === 'request' ? 'Requested' : 'Confirmed'; next.payment = (cur.deposit ?? cur.total) < cur.total ? 'Deposit authorized' : 'Authorized'; delete next.heldUntil; changed = true;
             next = logged(next, role, 'Payment succeeded');
             ledger(cur, 'Authorization (demo)', cur.deposit ?? cur.total);
             notifyUser(user.id, `Payment for ${cur.id} succeeded — you're booked!`); notifySalon(cur.salon, `New booking ${cur.id} — ${cur.date} ${String(Math.floor(cur.start / 60)).padStart(2, '0')}:${String(cur.start % 60).padStart(2, '0')}`);
@@ -274,8 +277,9 @@ export class Store {
             notifyUser(user.id, `Payment for ${cur.id} was declined again (simulated). Your time is still held.`);
           }
         } else if (role === 'customer' && __owner === user.id) {
-          if (raw.status === 'Cancelled' && cur.status === 'Confirmed') {
-            const fee = cancellationFee(cur, cur.policy || currentPolicy, TODAY);
+          if (raw.status === 'Cancelled' && ['Confirmed', 'Requested'].includes(cur.status)) {
+            // Free while the salon has not confirmed, or after the salon moved the appointment.
+            const fee = cur.status === 'Requested' || cur.salonMoved ? 0 : cancellationFee(cur, cur.policy || currentPolicy, TODAY);
             const paid = cur.deposit ?? cur.total;
             next = logged({ ...next, status: 'Cancelled', payment: 'Released', fee }, role, 'Cancelled', fee ? `Late cancellation fee ${fee} SAR` : 'Free cancellation');
             changed = true;
@@ -289,16 +293,43 @@ export class Store {
             if (bad) err(bad); else { next = logged(cand, role, 'Rescheduled', `${cur.date} ${hhmm(cur.start)} to ${cand.date} ${hhmm(cand.start)}`); changed = true; notifyUser(user.id, `${cur.id} rescheduled to ${cand.date}.`); notifySalon(cur.salon, `Booking ${cur.id} rescheduled to ${cand.date}.`); }
           }
         } else if (role === 'seller' && cur.salon === ownSalon) {
-          if (raw.status && raw.status !== cur.status) {
+          const reason = clip(raw.reason, 300).trim();
+          const online = !!__owner;
+          if (raw.status === 'Cancelled' && ['Confirmed', 'Requested'].includes(cur.status)) {
+            if (!reason) err('Give a reason for cancelling.');
+            else {
+              next = logged({ ...next, status: 'Cancelled', payment: 'Released', fee: 0, reason }, role, 'Cancelled', `By the salon: ${reason}`); changed = true;
+              if (online) ledger(cur, 'Release (demo)', cur.deposit ?? cur.total);
+              notifyUser(__owner, `${cur.id} was cancelled by the salon: ${reason}. Nothing is charged.`);
+            }
+          } else if (cur.status === 'Confirmed' && (!raw.status || raw.status === 'Confirmed') && ((raw.date && raw.date !== cur.date) || (isNum(raw.start) && raw.start !== cur.start))) {
+            const shift = raw.start - cur.start;
+            const cand = { ...cur, date: raw.date, start: raw.start, end: cur.end + shift, delay: 0, items: cur.items.map((i) => ({ ...i, start: i.start + shift, end: i.end + shift })) };
+            const bad = reason ? validateBooking(cand, { today: TODAY, services, staff, salons, bookings: allForSalon(), coupons, existing: cur }) : 'Give a reason for moving the appointment.';
+            if (bad) err(bad);
+            else {
+              next = logged({ ...cand, salonMoved: true }, role, 'Rescheduled', `${cur.date} ${hhmm(cur.start)} to ${cand.date} ${hhmm(cand.start)}: ${reason}`); changed = true;
+              notifyUser(__owner, `${cur.id} was moved by the salon to ${cand.date} ${hhmm(cand.start)}: ${reason}. You can cancel free of charge.`);
+            }
+          } else if (raw.status && raw.status !== cur.status) {
             const pay = SELLER_TRANSITIONS[cur.status]?.[raw.status];
+            const due = Math.max(0, Math.round((cur.total - collected(cur.id, this.all('ledger'))) * 100) / 100);
             if (pay === undefined) err('That status change is not allowed.');
+            else if (raw.status === 'Declined' && !reason) err('Give a reason for declining.');
+            else if (raw.status === 'Completed' && due > 0 && !raw.collect) err('Collect the outstanding balance before closing the appointment.');
             else if (cur.status === 'Confirmed' && raw.status === 'Checked in' && String(raw.checkCode ?? '') !== String(cur.code)) err('Incorrect verification code.');
             else {
               next = logged({ ...next, status: raw.status }, role, raw.status); if (pay) next.payment = pay; changed = true;
-              const paid = cur.deposit ?? cur.total;
-              if (raw.status === 'Checked in') ledger(cur, 'Capture (demo)', cur.total);
-              if (raw.status === 'No-show') { const fee = Math.min(paid, (cur.policy || currentPolicy).fee); next.fee = fee; if (cur.payment !== 'Pay at salon (demo)') ledger(cur, 'No-show fee (demo)', fee); }
-              notifyUser(__owner, `${cur.id}: ${raw.status}`); }
+              const paid = online ? cur.deposit ?? cur.total : 0;
+              if (raw.status === 'Checked in') { if (paid > 0) ledger(cur, 'Capture (demo)', paid); next.payment = paid >= cur.total ? 'Captured' : paid > 0 ? 'Deposit captured' : cur.payment; }
+              if (raw.status === 'Declined') { next.reason = reason; if (online) ledger(cur, 'Release (demo)', paid); }
+              if (raw.status === 'No-show') { const fee = Math.min(paid, (cur.policy || currentPolicy).fee); next.fee = fee; if (fee) ledger(cur, 'No-show fee (demo)', fee); }
+              notifyUser(__owner, `${cur.id}: ${raw.status}${next.reason ? ` (${next.reason})` : ''}`);
+              if (raw.status === 'Completed') notifyUser(__owner, `How was your visit? You can review ${cur.id}.`, 'reviews'); }
+          }
+          if (raw.collect && ['Checked in', 'In service', 'Completed'].includes(next.status)) {
+            const due = Math.round((cur.total - collected(cur.id, this.all('ledger'))) * 100) / 100;
+            if (due > 0 && cur.status !== 'Completed') { ledger(cur, 'Collected at salon (demo)', due); next = logged({ ...next, payment: 'Captured' }, role, 'Balance collected', `${due}`); changed = true; }
           }
           if (isNum(raw.delay) && raw.delay !== cur.delay && raw.delay >= 0 && raw.delay <= 120 && isLive(next)) {
             next = logged({ ...next, delay: Math.round(raw.delay) }, role, 'Delay', `${Math.round(raw.delay)} min`); changed = true;
@@ -337,6 +368,7 @@ export class Store {
         const code = String(c.code).toUpperCase();
         // Keyed by salon and code, so two salons can use the same code without overwriting each other.
         const old = coupons.find((x) => x.salon === c.salon && x.code === code);
+        if (!old && c.active) for (const u of this.q('SELECT user_id FROM favorites WHERE salon_id=?').all(c.salon)) notifyUser(u.user_id, `${salons.get(c.salon).name} has a new offer: ${code}, ${c.percent}% off.`, 'offers');
         this.put('coupons', old ? old.__id : `${c.salon}:${code}`, { code, percent: c.percent, active: !!c.active, salon: c.salon }, c.salon);
       }
       for (const s of list('salons')) {
@@ -364,7 +396,13 @@ export class Store {
             // Existing bookings are not silently cancelled; affected customers are told.
             if (before.approved && !next.approved) for (const b of current.values()) if (b.salon === old.id && b.status === 'Confirmed' && b.date >= TODAY) notifyUser(b.__owner, `${old.name} is not taking new bookings. ${b.id} on ${b.date} is under review.`);
           }
-        } else if (role === 'seller' && old.id === ownSalon) Object.assign(next, { name: clip(s.name, 80).trim() || old.name, description: clip(s.description, 500) });
+        } else if (role === 'seller' && old.id === ownSalon) {
+          Object.assign(next, { name: clip(s.name, 80).trim() || old.name, description: clip(s.description, 500) });
+          for (const [k, max] of [['phone', 30], ['email', 120], ['address', 200], ['policyText', 1000]]) if (typeof s[k] === 'string') next[k] = clip(s[k], max).trim();
+          if (['instant', 'request'].includes(s.confirmMode)) next.confirmMode = s.confirmMode;
+          if (minOK(s.openTime) && minOK(s.closeTime) && s.openTime < s.closeTime) Object.assign(next, { openTime: s.openTime, closeTime: s.closeTime });
+          if (Array.isArray(s.closedDays)) next.closedDays = [...new Set(s.closedDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].slice(0, 6);
+        }
         else continue;
         if (JSON.stringify(next) !== JSON.stringify(before)) this.put('salons', old.id, next, null);
       }
@@ -481,11 +519,15 @@ export class Store {
         if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) && !taken && clip(inc.profile.name, 80).trim()) {
           this.q('UPDATE users SET name=?,email=?,phone=? WHERE id=?').run(clip(inc.profile.name, 80).trim(), email, clip(inc.profile.phone, 30), user.id);
         } else if (taken) err('That email is already in use.');
+        const p = inc.profile.prefs;
+        if (p && typeof p === 'object') this.setKv('prefs:' + user.id, { reviews: p.reviews !== false, offers: p.offers !== false });
       }
       if (role === 'admin') {
         const s = inc.settings;
         if (s && isNum(s.commission) && isNum(s.cancelHours) && isNum(s.deposit) && s.commission >= 0 && s.commission <= 100 && s.cancelHours >= 0 && s.cancelHours <= 720 && s.deposit >= 0 && s.deposit <= 10000) {
           const n = { commission: s.commission, cancelHours: s.cancelHours, deposit: s.deposit };
+          if (/^[A-Z]{3}$/.test(s.currency)) n.currency = s.currency;
+          if (typeof s.region === 'string' && s.region.trim()) n.region = clip(s.region, 60).trim();
           if (JSON.stringify(n) !== JSON.stringify(settings)) { this.setKv('settings', n); this.audit(user, 'Policy changed', 'settings', `${JSON.stringify(settings)} to ${JSON.stringify(n)}`); }
         }
         if (inc.evalRun && typeof inc.evalRun === 'object' && Array.isArray(inc.evalRun.results) && JSON.stringify(inc.evalRun).length < 600000) {
