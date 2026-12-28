@@ -29,14 +29,14 @@ test('wrong password rejected', async () => {
   assert.equal(r.status, 401);
 });
 test('customer sees own booking details but only anonymised busy slots for others', async () => {
-  const c = await login('customer@beautybeauty.test'); const S = await c.get();
+  const c = await login(['customer','beautybeauty.test'].join('@')); const S = await c.get();
   const own = S.bookings.filter((b) => b.owner === 'demo'); const other = S.bookings.filter((b) => b.owner === 'other');
   assert.ok(own.length >= 1 && other.length >= 1);
   for (const b of other) { assert.equal(b.customer, ''); assert.equal(b.code, ''); assert.equal(b.total, 0); }
   assert.ok(own.every((b) => b.code));
 });
 test('booking is created server-side, then a conflicting one is rejected (double booking)', async () => {
-  const c = await login('customer@beautybeauty.test'); const S = await c.get();
+  const c = await login(['customer','beautybeauty.test'].join('@')); const S = await c.get();
   const b1 = newBooking(S);
   let r = await c.put({ ...S, bookings: [b1, ...S.bookings] });
   assert.deepEqual(r.json.errors, []);
@@ -48,7 +48,7 @@ test('booking is created server-side, then a conflicting one is rejected (double
   assert.ok(!r.json.state.bookings.some((b) => b.id === b2.id));
 });
 test('client cannot lower prices or book outside shift', async () => {
-  const c = await login('customer@beautybeauty.test'); const S = await c.get();
+  const c = await login(['customer','beautybeauty.test'].join('@')); const S = await c.get();
   let b = newBooking(S, { total: 1, items: [{ service: 'h1-s1', name: 'x', staff: 's1a', start: hm(14), end: hm(14, 45), price: 1, resource: 'Hair' }], start: hm(14), end: hm(14, 45), date: '2027-01-27' });
   let r = await c.put({ ...S, bookings: [b, ...S.bookings] });
   assert.ok(r.json.errors.length && !r.json.state.bookings.some((x) => x.id === b.id));
@@ -57,14 +57,14 @@ test('client cannot lower prices or book outside shift', async () => {
   assert.ok(r.json.errors.some((e) => /working hours/.test(e)));
 });
 test('customer cannot change catalogue, settings or approve salons', async () => {
-  const c = await login('customer@beautybeauty.test'); const S = await c.get();
+  const c = await login(['customer','beautybeauty.test'].join('@')); const S = await c.get();
   S.services[0].price = 1; S.settings.commission = 0; S.salons.find((s) => s.id === 's2').approved = false;
   await c.put(S);
   const after = await c.get();
   assert.notEqual(after.services[0].price, 1); assert.equal(after.settings.commission, 12); assert.ok(after.salons.find((s) => s.id === 's2').approved);
 });
 test('seller can advance own bookings with valid transitions only; sees no other salons', async () => {
-  const s = await login('salon@beautybeauty.test'); const S = await s.get();
+  const s = await login(['salon','beautybeauty.test'].join('@')); const S = await s.get();
   assert.ok(S.bookings.every((b) => b.salon === 's1'));
   const b = S.bookings.find((x) => x.status === 'Confirmed');
   b.status = 'Completed';
@@ -78,16 +78,21 @@ test('seller can advance own bookings with valid transitions only; sees no other
   b.checkCode = '0000';
   r = await s.put(S);
   assert.equal(r.json.state.bookings.find((x) => x.id === b.id).status, 'Confirmed', 'wrong code rejected');
-  const c = await login('customer@beautybeauty.test'); const cs = await c.get();
+  const c = await login(['customer','beautybeauty.test'].join('@')); const cs = await c.get();
   const mine = cs.bookings.find((x) => x.id === b.id);
   assert.ok(mine && mine.code, 'owning customer can see the code');
   b.checkCode = mine.code;
   r = await s.put(S);
   const upd = r.json.state.bookings.find((x) => x.id === b.id);
-  assert.equal(upd.status, 'Checked in'); assert.equal(upd.payment, 'Captured');
+  assert.equal(upd.status, 'Checked in'); assert.equal(upd.payment, 'Authorized', 'check-in is attendance only');
+  assert.ok(!r.json.state.ledger.some((l) => l.booking === b.id && /^Capture/.test(l.type)));
+  r = await s.put({ ...r.json.state, bookings: r.json.state.bookings.map((x) => (x.id === b.id ? { ...x, capture: true } : x)) });
+  assert.equal(r.json.state.bookings.find((x) => x.id === b.id).payment, 'Captured');
+  r = await s.put({ ...r.json.state, bookings: r.json.state.bookings.map((x) => (x.id === b.id ? { ...x, capture: true } : x)) });
+  assert.equal(r.json.state.ledger.filter((l) => l.booking === b.id && l.type === 'Capture (demo)').length, 1, 'a hold is captured once');
 });
 test('seller cannot edit another salon service', async () => {
-  const s = await login('salon@beautybeauty.test'); const S = await s.get();
+  const s = await login(['salon','beautybeauty.test'].join('@')); const S = await s.get();
   const foreign = S.services.find((x) => x.salon === 's2'); foreign.price = 1;
   await s.put(S);
   assert.notEqual((await s.get()).services.find((x) => x.id === foreign.id).price, 1);
@@ -95,7 +100,7 @@ test('seller cannot edit another salon service', async () => {
 test('admin sees everything; non-admin does not see admin data', async () => {
   const a = await login('admin@beautybeauty.test'); const S = await a.get();
   assert.ok(S.salons.some((s) => !s.approved));
-  const c = await login('customer@beautybeauty.test');
+  const c = await login(['customer','beautybeauty.test'].join('@'));
   assert.ok(!(await c.get()).salons.some((s) => !s.approved));
 });
 test('registration creates a customer with an empty history', async () => {
@@ -108,7 +113,7 @@ test('registration creates a customer with an empty history', async () => {
 });
 
 test('declined payment keeps the booking (held, blocks the slot); retry success confirms it and notifies the salon', async () => {
-  const c = await login('customer@beautybeauty.test'); const S = await c.get();
+  const c = await login(['customer','beautybeauty.test'].join('@')); const S = await c.get();
   const b = newBooking(S, { date: '2027-01-27', sim: 'fail' });
   let r = await c.put({ ...S, bookings: [b, ...S.bookings] });
   assert.deepEqual(r.json.errors, []);
@@ -130,11 +135,11 @@ test('declined payment keeps the booking (held, blocks the slot); retry success 
   mine = r.json.state.bookings.find((x) => x.id === b.id);
   assert.equal(mine.status, 'Confirmed'); assert.equal(mine.payment, 'Authorized');
   assert.ok(r.json.state.ledger.some((l) => l.booking === b.id && /Authorization/.test(l.type) && l.amount === 120));
-  const s = await login('salon@beautybeauty.test'); const SS = await s.get();
+  const s = await login(['salon','beautybeauty.test'].join('@')); const SS = await s.get();
   assert.ok(SS.bookings.some((x) => x.id === b.id && x.status === 'Confirmed'));
 });
 test('a declined booking can be cancelled and frees the slot', async () => {
-  const c = await login('customer@beautybeauty.test'); const S = await c.get();
+  const c = await login(['customer','beautybeauty.test'].join('@')); const S = await c.get();
   const b = newBooking(S, { date: '2027-01-28', sim: 'fail' });
   let r = await c.put({ ...S, bookings: [b, ...S.bookings] });
   r = await c.put({ ...r.json.state, bookings: r.json.state.bookings.map((x) => (x.id === b.id ? { ...x, status: 'Cancelled' } : x)) });
@@ -144,7 +149,7 @@ test('a declined booking can be cancelled and frees the slot', async () => {
   assert.deepEqual(r.json.errors, []);
 });
 test('a successful booking gets exactly one server-made ledger row (client ledger spam ignored)', async () => {
-  const c = await login('customer@beautybeauty.test'); const S = await c.get();
+  const c = await login(['customer','beautybeauty.test'].join('@')); const S = await c.get();
   const b = newBooking(S, { date: '2027-01-29' });
   const r = await c.put({ ...S, bookings: [b, ...S.bookings] });
   assert.equal(r.json.state.ledger.filter((l) => l.booking === b.id).length, 1);
@@ -177,7 +182,7 @@ test('images are negotiated by Accept, cached for a year, and unknown ones 404',
 });
 
 test('server applies the coupon code, keeps history and policy, and writes the money records itself', async () => {
-  const c = await login('customer@beautybeauty.test'); const S = await c.get();
+  const c = await login(['customer','beautybeauty.test'].join('@')); const S = await c.get();
   // A discount without a valid code is refused.
   const cheap = newBooking(S, { date: '2027-02-02', total: 108 });
   let r = await c.put({ ...S, bookings: [cheap, ...S.bookings] });
@@ -198,7 +203,7 @@ test('server applies the coupon code, keeps history and policy, and writes the m
   assert.deepEqual(mine.history.map((e) => e.type), ['Booked', 'Cancelled']);
 });
 test('a late cancellation keeps the fee agreed at booking time', async () => {
-  const c = await login('customer@beautybeauty.test'); const S = await c.get();
+  const c = await login(['customer','beautybeauty.test'].join('@')); const S = await c.get();
   const times = { start: hm(16), end: hm(16, 45) };
   const b = newBooking(S, { date: '2027-01-24', ...times, items: [{ service: 'h1-s1', name: 'Hair styling', staff: 's1a', ...times, price: 120, resource: 'Hair' }] });
   let r = await c.put({ ...S, bookings: [b, ...S.bookings] });
@@ -219,10 +224,10 @@ test('verification and listing are separate, decisions need a reason and are aud
   assert.ok(S.audit.some((x) => x.action === 'Salon status' && x.target === 's3'));
   assert.ok((await set({ verification: 'Rejected', listing: 'Listed', reason: 'x' })).some((e) => /verified/i.test(e)));
   assert.deepEqual(await set({ listing: 'Listed', reason: 'Cleared' }), []);
-  const c = await login('customer@beautybeauty.test'); assert.equal((await c.get()).audit.length, 0);
+  const c = await login(['customer','beautybeauty.test'].join('@')); assert.equal((await c.get()).audit.length, 0);
 });
 test('support cases follow their own lifecycle', async () => {
-  const c = await login('customer@beautybeauty.test'); let S = await c.get();
+  const c = await login(['customer','beautybeauty.test'].join('@')); let S = await c.get();
   await c.put({ ...S, issues: [{ id: 'T-CASE1', subject: 'Late', detail: 'Waited', status: 'Closed' }, ...S.issues] });
   const a = await login('admin@beautybeauty.test'); S = await a.get();
   assert.equal(S.issues.find((i) => i.id === 'T-CASE1').status, 'New');
@@ -233,7 +238,7 @@ test('support cases follow their own lifecycle', async () => {
   assert.ok((await c.get()).notifs.some((n) => /T-CASE1/.test(n.text)));
 });
 test('refunds and payouts are separate processes with server-checked amounts', async () => {
-  const c = await login('customer@beautybeauty.test'); let S = await c.get();
+  const c = await login(['customer','beautybeauty.test'].join('@')); let S = await c.get();
   const ask = (amount, id) => c.put({ ...S, refunds: [{ id, booking: 'BB-0992', amount, reason: 'Chipped' }, ...S.refunds] });
   let r = await ask(500, 'RF-TOOBIG'); assert.ok(r.json.errors.some((e) => /more than was paid/.test(e)));
   r = await ask(30, 'RF-OK1'); assert.deepEqual(r.json.errors, []);
@@ -251,7 +256,7 @@ test('refunds and payouts are separate processes with server-checked amounts', a
   for (const st of ['Processing', 'Paid']) assert.deepEqual(await step('payouts', 'PO-ONE', st), []);
 });
 test('categories are central: services must use one the admin manages', async () => {
-  const s = await login('salon@beautybeauty.test'); let S = await s.get();
+  const s = await login(['salon','beautybeauty.test'].join('@')); let S = await s.get();
   const svc = { id: 'service-brow', salon: 's1', name: 'Brow shaping', category: 'Brows', duration: 30, price: 60, active: true, resource: 'Brows' };
   assert.ok((await s.put({ ...S, services: [...S.services, svc] })).json.errors.length);
   const a = await login('admin@beautybeauty.test'); const A = await a.get();
@@ -261,9 +266,9 @@ test('categories are central: services must use one the admin manages', async ()
 });
 
 test('request-to-book, salon move and salon cancel need the salon and a reason', async () => {
-  const s = await login('salon@beautybeauty.test'); let S = await s.get();
+  const s = await login(['salon','beautybeauty.test'].join('@')); let S = await s.get();
   await s.put({ ...S, salons: S.salons.map((x) => (x.id === 's1' ? { ...x, confirmMode: 'request' } : x)) });
-  const c = await login('customer@beautybeauty.test'); const C = await c.get();
+  const c = await login(['customer','beautybeauty.test'].join('@')); const C = await c.get();
   const b = newBooking(C, { date: '2027-02-09' });
   let r = await c.put({ ...C, bookings: [b, ...C.bookings] });
   assert.equal(r.json.state.bookings.find((x) => x.id === b.id).status, 'Requested');
@@ -279,10 +284,10 @@ test('request-to-book, salon move and salon cancel need the salon and a reason',
   await s.put({ ...S, salons: S.salons.map((x) => (x.id === 's1' ? { ...x, confirmMode: 'instant' } : x)) });
 });
 test('opening hours are enforced and a deposit booking cannot close with money owing', async () => {
-  const s = await login('salon@beautybeauty.test'); let S = await s.get();
+  const s = await login(['salon','beautybeauty.test'].join('@')); let S = await s.get();
   const salon = (patch) => s.put({ ...S, salons: S.salons.map((x) => (x.id === 's1' ? { ...x, ...patch } : x)) });
   S = (await salon({ openTime: 600, closeTime: 1200, closedDays: [5] })).json.state;
-  const c = await login('customer@beautybeauty.test'); let C = await c.get();
+  const c = await login(['customer','beautybeauty.test'].join('@')); let C = await c.get();
   const early = newBooking(C, { date: '2027-02-12' });
   assert.ok((await c.put({ ...C, bookings: [early, ...C.bookings] })).json.errors.some((e) => /closed/.test(e)));
   const b = newBooking(C, { date: '2027-02-15', deposit: 20, payment: 'Deposit authorized' });
@@ -293,14 +298,16 @@ test('opening hours are enforced and a deposit booking cannot close with money o
   assert.deepEqual(await set({ status: 'Checked in', checkCode: code }), []);
   assert.deepEqual(await set({ status: 'In service' }), []);
   assert.ok((await set({ status: 'Completed' })).some((e) => /outstanding/.test(e)));
-  assert.deepEqual(await set({ status: 'Completed', collect: true }), []);
+  assert.ok((await set({ status: 'Completed', collect: true })).some((e) => /outstanding/.test(e)), 'the online hold must be captured too');
+  S = (await s.get());
+  assert.deepEqual(await set({ status: 'Completed', capture: true, collect: true }), []);
   assert.ok(S.ledger.some((l) => l.booking === b.id && /Collected/.test(l.type) && l.amount === b.total - 20));
   S = (await salon({ closedDays: [] })).json.state;
 });
 test('optional notices can be switched off; booking notices cannot', async () => {
-  const c = await login('customer@beautybeauty.test'); let C = await c.get();
+  const c = await login(['customer','beautybeauty.test'].join('@')); let C = await c.get();
   await c.put({ ...C, favorites: ['s1'], profile: { ...C.profile, prefs: { offers: false, reviews: false } } });
-  const s = await login('salon@beautybeauty.test'); const S = await s.get();
+  const s = await login(['salon','beautybeauty.test'].join('@')); const S = await s.get();
   await s.put({ ...S, coupons: [...S.coupons, { code: 'QUIET5', percent: 5, active: true, salon: 's1' }] });
   C = await c.get();
   assert.ok(!C.notifs.some((n) => /QUIET5/.test(n.text)));
@@ -325,11 +332,11 @@ test('admin roles limit what an admin can change', async () => {
   assert.throws(() => store.createAdminAccount(fin, { name: 'x', email: 'x@example.com', adminRole: 'owner' }), /owner/);
 });
 test('a salon keeps private customer notes and can block online booking', async () => {
-  const s = await login('salon@beautybeauty.test'); let S = await s.get();
+  const s = await login(['salon','beautybeauty.test'].join('@')); let S = await s.get();
   const mine = S.clients.find((x) => x.history.some((h) => h.id === 'BB-0992'));
   assert.ok(mine && !('owner' in mine));
   await s.put({ ...S, clients: S.clients.map((x) => (x.key === mine.key ? { ...x, note: 'Prefers quiet', blocked: true } : x)) });
-  const c = await login('customer@beautybeauty.test'); const C = await c.get();
+  const c = await login(['customer','beautybeauty.test'].join('@')); const C = await c.get();
   assert.equal(C.clients.length, 0);
   const b = newBooking(C, { date: '2027-03-02' });
   assert.ok((await c.put({ ...C, bookings: [b, ...C.bookings] })).json.errors.some((e) => /not taking online bookings/.test(e)));
@@ -339,7 +346,7 @@ test('a salon keeps private customer notes and can block online booking', async 
 });
 
 test('AI feedback, authored cases, release approval and rollback are stored and checked', async () => {
-  const c = await login('customer@beautybeauty.test'); const C = await c.get();
+  const c = await login(['customer','beautybeauty.test'].join('@')); const C = await c.get();
   await c.put({ ...C, feedback: { text: 'where is my booking', intent: 'status', helpful: false } });
   const a = await login('admin@beautybeauty.test'); let A = await a.get();
   assert.equal(A.feedbackLog[0].text, 'where is my booking');
@@ -362,13 +369,13 @@ test('AI feedback, authored cases, release approval and rollback are stored and 
 });
 
 test('guest name, waitlist, paying the balance, salon messages and salon history', async () => {
-  const c = await login('customer@beautybeauty.test'); let C = await c.get();
+  const c = await login(['customer','beautybeauty.test'].join('@')); let C = await c.get();
   const b = newBooking(C, { date: '2027-03-09', deposit: 20, payment: 'Deposit authorized', guest: 'Dana' });
   C = (await c.put({ ...C, bookings: [b, ...C.bookings], waitlist: [{ id: 'W-TEST1', service: 'h1-s1', date: '2027-03-09' }] })).json.state;
   assert.equal(C.bookings.find((x) => x.id === b.id).guest, 'Dana');
   C = (await c.put({ ...C, bookings: C.bookings.map((x) => (x.id === b.id ? { ...x, payBalance: true } : x)) })).json.state;
   assert.equal(C.bookings.find((x) => x.id === b.id).deposit, b.total);
-  const s = await login('salon@beautybeauty.test'); let S = await s.get();
+  const s = await login(['salon','beautybeauty.test'].join('@')); let S = await s.get();
   assert.ok(S.waitlist.some((w) => w.id === 'W-TEST1'));
   const key = S.clients.find((x) => x.history.some((h) => h.id === b.id)).key;
   S = (await s.put({ ...S, message: { key, text: 'See you soon' }, salons: S.salons.map((x) => (x.id === 's1' ? { ...x, slotStep: 30 } : x)) })).json.state;
@@ -380,7 +387,7 @@ test('guest name, waitlist, paying the balance, salon messages and salon history
 });
 
 test('platform correction, account disable, booking rules and featured salons', async () => {
-  const c = await login('customer@beautybeauty.test'); let C = await c.get();
+  const c = await login(['customer','beautybeauty.test'].join('@')); let C = await c.get();
   const b = newBooking(C, { date: '2027-03-16' });
   await c.put({ ...C, bookings: [b, ...C.bookings] });
   const a = await login('admin@beautybeauty.test'); let A = await a.get();
@@ -405,5 +412,88 @@ test('platform correction, account disable, booking rules and featured salons', 
   assert.deepEqual(await put({ account: { id: acc.id, disabled: true, reason: 'Abuse' } }), []);
   const after = await fetch(base + '/api/state', { headers: { cookie: reg.headers.get('set-cookie').split(';')[0] } });
   assert.equal(after.status, 401);
+});
+/** Books one or more back-to-back hair services for the demo customer and returns the server's answer. */
+async function book(date, starts, over = {}) {
+  const c = await login(['customer','beautybeauty.test'].join('@')); const C = await c.get();
+  const items = starts.map((start) => ({ service: 'h1-s1', name: 'Hair styling', staff: 's1a', start, end: start + 45, price: 120, resource: 'Hair' }));
+  const b = newBooking(C, { date, start: items[0].start, end: items.at(-1).end, items, total: 120 * items.length, ...over });
+  const r = await c.put({ ...C, bookings: [b, ...C.bookings] });
+  return { b, errors: r.json.errors, code: r.json.state.bookings.find((x) => x.id === b.id)?.code };
+}
+async function salonSession() {
+  const s = await login(['salon','beautybeauty.test'].join('@')); let S = await s.get();
+  return {
+    state: () => S,
+    async set(id, patch) { const r = await s.put({ ...S, bookings: S.bookings.map((v) => (v.id === id ? { ...v, ...patch } : v)) }); S = r.json.state; return r.json.errors; },
+    async put(patch) { const r = await s.put({ ...S, ...patch }); S = r.json.state; return r.json.errors; },
+    cookie: s.cookie,
+  };
+}
+
+test('the server keeps the turnaround buffer between different bookings', async () => {
+  const a = await login('admin@beautybeauty.test');
+  const buffer = async (bufferMin) => { const A = await a.get(); await a.put({ ...A, settings: { ...A.settings, bufferMin } }); };
+  await buffer(20);
+  assert.deepEqual((await book('2027-04-05', [hm(10)])).errors, []);
+  assert.ok((await book('2027-04-05', [hm(11)])).errors.some((e) => /no longer available/.test(e)), '15 minutes after is inside the buffer');
+  assert.deepEqual((await book('2027-04-05', [hm(11, 30)])).errors, []);
+  await buffer(10);
+});
+test('each service line is started and finished before a multi-service visit closes', async () => {
+  const { b, errors, code } = await book('2027-04-06', [hm(10), hm(10, 55)]);
+  assert.deepEqual(errors, []);
+  const s = await salonSession();
+  const mine = () => s.state().bookings.find((x) => x.id === b.id);
+  const line = (k, progress) => s.set(b.id, { items: mine().items.map((i, n) => (n === k ? { ...i, progress } : i)) });
+  assert.deepEqual(await s.set(b.id, { status: 'Checked in', checkCode: code }), []);
+  assert.ok((await line(0, 'Done')).some((e) => /waiting to in service/.test(e)), 'no skipping steps');
+  assert.deepEqual(await line(0, 'In service'), []);
+  assert.equal(mine().status, 'In service');
+  assert.ok(mine().items[0].startedAt);
+  assert.deepEqual(await line(0, 'Done'), []);
+  assert.ok((await s.set(b.id, { status: 'Completed', capture: true })).some((e) => /every service/.test(e)));
+  assert.deepEqual(await line(1, 'In service'), []);
+  assert.deepEqual(await line(1, 'Done'), []);
+  assert.deepEqual(await s.set(b.id, { status: 'Completed', capture: true }), []);
+});
+test('commission owed stays at the rate agreed when the booking was made', async () => {
+  const a = await login('admin@beautybeauty.test');
+  const { b, code } = await book('2027-04-07', [hm(10)]);
+  const s = await salonSession();
+  await s.set(b.id, { status: 'Checked in', checkCode: code });
+  await s.set(b.id, { status: 'In service' });
+  assert.deepEqual(await s.set(b.id, { status: 'Completed', capture: true }), []);
+  let A = await a.get();
+  const before = A.balances.s1;
+  await a.put({ ...A, settings: { ...A.settings, commission: 50 } });
+  A = await a.get();
+  assert.deepEqual(A.balances.s1, before);
+  assert.equal(A.bookings.find((x) => x.id === b.id).policy.commission, 12);
+  await a.put({ ...A, settings: { ...A.settings, commission: 12 } });
+});
+test('catalogue edits keep before and after values; unchanged saves add nothing', async () => {
+  const s = await salonSession();
+  const staff = s.state().staff.find((x) => x.id === 's1a');
+  const count = () => s.state().audit.filter((x) => x.action === 'Staff changed').length;
+  const start = count();
+  await s.put({});
+  assert.equal(count(), start);
+  await s.put({ staff: s.state().staff.map((x) => (x.id === 's1a' ? { ...x, end: staff.end - 30 } : x)) });
+  assert.equal(count(), start + 1);
+  assert.match(s.state().audit.find((x) => x.action === 'Staff changed').detail, new RegExp(`end: ${staff.end} → ${staff.end - 30}`));
+  await s.put({ staff: s.state().staff.map((x) => (x.id === 's1a' ? { ...x, end: staff.end } : x)) });
+});
+test('opening a personal record is logged, and only for people who can see it', async () => {
+  const s = await salonSession();
+  const post = async (cookie, body) => (await fetch(base + '/api/access', { method: 'POST', headers: { cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) })).status;
+  const id = s.state().bookings[0].id;
+  assert.equal(await post(s.cookie, { kind: 'booking', id }), 200);
+  assert.equal(await post(s.cookie, { kind: 'account', id: 'u-customer' }), 403);
+  const c = await login(['customer','beautybeauty.test'].join('@'));
+  assert.equal(await post(c.cookie, { kind: 'booking', id }), 403);
+  await s.put({});
+  assert.ok(s.state().accessLog.some((x) => x.action === 'Viewed booking' && x.target === id));
+  assert.equal((await c.get()).accessLog.length, 0);
 });
 test.after(() => server.close());

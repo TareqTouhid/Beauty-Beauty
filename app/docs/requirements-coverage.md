@@ -4,21 +4,21 @@ Audit of `app/` against the requirements document (customer app, salon app, admi
 One row per requirement area. The document's scenario bullets sit under these areas, so **Existing** means the main behaviour works, not that every listed edge case has been tested.
 Area IDs (CA-, SA-, AD-, AC-, EL-) follow the document's headings. BB-, AI- and EVAL- IDs are the document's own.
 
-The root GitHub Pages demo is a separate browser-only copy and is not covered by this table. Payments are simulated and nothing here was tested against real providers.
-Last verified with `npm test` (29 tests) and the 300 AI evaluation cases.
+The root GitHub Pages demo is generated from this app (`npm run build:pages`); it has no sign-in or real server. Payments are simulated and nothing here was tested against real providers.
+Last verified with `npm test` (34 tests) and the 300 AI evaluation cases. Existing rows are not each backed by a dedicated test.
 
 ## Summary
 
 | Section | Existing | Partial | Missing | Total |
 |---|---|---|---|---|
-| Non-negotiable product rules (priority P0) | 12 | 6 | 2 | 20 |
-| Customer app | 25 | 24 | 4 | 53 |
-| Salon app | 33 | 30 | 6 | 69 |
-| Admin dashboard | 24 | 42 | 9 | 75 |
+| Non-negotiable product rules (priority P0) | 14 | 4 | 2 | 20 |
+| Customer app | 26 | 23 | 4 | 53 |
+| Salon app | 35 | 28 | 6 | 69 |
+| Admin dashboard | 26 | 40 | 9 | 75 |
 | AI Concierge | 18 | 27 | 1 | 46 |
 | AI Evaluation Lab | 13 | 28 | 1 | 42 |
 | AI acceptance rules | 21 | 8 | 1 | 30 |
-| **All** | 146 | 165 | 24 | 335 |
+| **All** | 153 | 158 | 24 | 335 |
 
 ## Deferred
 
@@ -35,7 +35,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | Needs outside providers (email, SMS, calendar, webhooks, monitoring). | SA-I7 (Integrations), AD-L1 (Notification templates), AD-L2 (Delivery monitoring), AD-M1 (Providers), AD-M2 (Integration health), AD-M3 (Webhooks and background work), AD-M4 (Incidents) |
 | Needs anonymous browsing, which changes how sign-in and data access work. | AC-A2 (Guest and signed-in), AI-002 (Public browsing without sign-in) |
 | Needs secure support impersonation, which should not be built without a security design. | AD-K5 (Secure support access) |
-| The lab covers one project; multiple workspaces add nothing for this portfolio build. | EL-A (Projects and workspace) |
+| Out of scope on purpose: the lab covers one project, and multiple workspaces add nothing for this portfolio build. | EL-A (Projects and workspace) |
 
 ## Non-negotiable product rules (priority P0)
 
@@ -46,21 +46,21 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | BB-003 | Verification and listing status are separate | Existing | Separate verification and listing statuses |
 | BB-004 | Central marketplace taxonomy | Existing | Admin manages the category list used by all three apps |
 | BB-005 | Salon services map to categories | Existing | Server rejects categories outside the list |
-| BB-006 | Availability calculated centrally | Partial | Server validates bookings; slot search runs in the browser and the 10 minute buffer is client only |
-| BB-007 | Booking and payment states independent | Partial | Separate fields, but check-in forces `Captured` |
-| BB-008 | Service-level records for multi-service bookings | Partial | Items hold time, staff and price; no per-item status |
+| BB-006 | Availability calculated centrally | Partial | The server rejects any conflicting write, including the buffer between bookings; the slot list itself is still calculated in the browser |
+| BB-007 | Booking and payment states independent | Existing | Check-in records attendance only; capture and collection are separate, server-written money events |
+| BB-008 | Service-level records for multi-service bookings | Existing | Each service line goes waiting, in service, done with server times; a multi-service visit cannot close before all are done |
 | BB-009 | Rescheduling is a recorded event | Existing | Server records each reschedule in booking history |
-| BB-010 | Prices and policies snapshotted | Existing | Item prices, coupon and cancel/fee/commission policy are stored on the booking |
+| BB-010 | Prices and policies snapshotted | Existing | Prices, coupon and cancel, fee and commission terms are stored on the booking; money views use the stored commission rate (tested) |
 | BB-011 | Reviews tied to eligible completed visits | Existing | Server: own booking, completed, one review each |
 | BB-012 | Refunds and payouts are separate processes | Existing | Refund and payout records with separate steps |
 | BB-013 | Promotions record funding source | Existing | Booking stores the coupon and its funder (salon; no platform coupons yet) |
 | BB-014 | Admin interventions need permission and audit | Existing | Admin roles (owner, moderator, support, finance) limit changes; actions are audited |
 | BB-015 | AI follows the same booking and payment rules | Existing | Concierge is read-only and hands off to the normal checkout |
 | BB-016 | Preferences never mute security messages | Existing | Review reminders and offers can be switched off; booking, payment and security messages cannot |
-| BB-017 | History is not silently deleted | Partial | Booking history is kept; catalogue edits still have none |
+| BB-017 | History is not silently deleted | Partial | Booking history, and before and after values for salon, service, staff, coupon and policy edits; private customer notes and categories keep no previous value |
 | BB-018 | Support cases have their own lifecycle | Existing | New to Closed lifecycle with history and replies |
-| BB-019 | Regional policies and currencies configurable | Partial | Region, currency code and policy values are admin settings; one region at a time, no conversion or time zones |
-| BB-020 | Sensitive access limited and logged | Partial | Role-scoped data, admin sign-ins and actions logged; record views are not logged |
+| BB-019 | Regional policies and currencies configurable | Partial | Region, currency code and policy values are admin settings; times are salon wall-clock and there is no time zone setting |
+| BB-020 | Sensitive access limited and logged | Partial | Role-scoped data; sign-ins, actions and opened booking, client, case and account records are logged. View logging is reported by the client and list screens are not logged |
 
 ## Customer app
 
@@ -78,7 +78,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | CA-B5 | Listing information | Existing | Photo, rating, area, starting price, availability |
 | CA-B6 | Favourites | Existing | Saved on the server |
 | CA-B7 | Full salon profile | Existing | Profile with services and specialists |
-| CA-C1 | Overview and identity | Partial | No address, hours, contact or verification badge |
+| CA-C1 | Overview and identity | Partial | Name, description, area and photo; no verified badge (hours, address and contact are covered by CA-C7) |
 | CA-C2 | Gallery | Missing | One photo per salon |
 | CA-C3 | Service catalogue | Partial | No description, variants or add-ons |
 | CA-C4 | Professionals | Partial | Name, photo and skills only |
@@ -90,7 +90,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | CA-D1 | Select services | Existing | Multi-service selection with duration and total |
 | CA-D2 | Select professional | Existing | Specific person or best available |
 | CA-D3 | Date and time | Existing | Live slots |
-| CA-D4 | Reservation and conflicts | Partial | Atomic server check and 15 minute hold after a declined payment; no approval requests |
+| CA-D4 | Reservation and conflicts | Existing | Customer booking: atomic server check, 15 minute hold after a declined payment, and approval wait for request-to-book salons (AC-F5 covers the concierge) |
 | CA-D5 | Special requests | Existing | Note to salon |
 | CA-D6 | For another person, group, waitlist | Partial | Book for someone else by name and join a waitlist; no group booking |
 | CA-D7 | Review before checkout | Partial | Summary; policy not shown |
@@ -150,14 +150,14 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | SA-D4 | Time and payment information | Existing |  |
 | SA-D5 | Salon reschedule | Existing | With a reason; customer told and may cancel free |
 | SA-D6 | Salon cancel | Existing | With a reason; full release |
-| SA-D7 | Monitor status and audit history | Partial | Status yes, history no |
+| SA-D7 | Monitor status and audit history | Existing | Status and booking history on the appointment |
 | SA-E1 | Verify arrival | Existing | Server checks the code |
 | SA-E2 | Check in | Existing |  |
 | SA-E3 | Waiting room queue | Existing | Waiting room list of checked-in customers |
-| SA-E4 | No-show | Partial | No grace period; fee is computed in the browser |
+| SA-E4 | No-show | Partial | No grace period; the server computes the fee |
 | SA-E5 | Walk-ins | Partial | Books first free slot; no phone or start-now |
 | SA-E6 | Start service | Existing |  |
-| SA-E7 | Service in progress | Partial | No stages |
+| SA-E7 | Service in progress | Existing | Each service is started and finished on the booking |
 | SA-E8 | Complete service | Existing |  |
 | SA-E9 | Delays | Existing | Customer is notified |
 | SA-E10 | Collect outstanding payments | Existing | Balance collected at the counter is recorded |
@@ -171,7 +171,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | SA-F7 | Staff lifecycle and access | Partial | Active or inactive |
 | SA-G1 | Create services | Existing |  |
 | SA-G2 | Edit descriptions | Existing | Service description |
-| SA-G3 | Prices | Partial | Fixed price; history lost on reload |
+| SA-G3 | Prices | Partial | Fixed price; changes are kept in price history |
 | SA-G4 | Duration | Existing |  |
 | SA-G5 | Categories | Partial | Fixed list |
 | SA-G6 | Enable or disable | Existing | Archive |
@@ -205,13 +205,13 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | AD-B1 | Registered salons | Existing | Searchable list |
 | AD-B2 | Applications | Partial | Approve only |
 | AD-B3 | Verification | Partial | Statuses and reasons; no document checklist |
-| AD-B4 | Salon and branch status | Existing | Listing status with reason; affected customers told |
+| AD-B4 | Salon listing status | Existing | Listing status with reason; affected customers told. Branch status is part of AD-B6 (Missing) |
 | AD-B5 | Review profiles and catalogues | Partial | Catalogue table |
 | AD-B6 | Branches | Missing |  |
 | AD-B7 | Salon complaints | Partial | Complaint count per salon and linked cases |
 | AD-C1 | All bookings | Existing |  |
 | AD-C2 | Search and filter | Partial | Text search |
-| AD-C3 | Booking details | Partial | No lifecycle history |
+| AD-C3 | Booking details | Existing | Admin appointment view shows details and lifecycle history |
 | AD-C4 | Monitor statuses | Partial |  |
 | AD-C5 | Booking failures | Existing | Rejected booking attempts with the reason |
 | AD-C6 | Exceptional corrections | Partial | Cancel as platform correction, audited; no other edits |
@@ -230,7 +230,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | AD-F1 | Ledger | Partial | Written by the server only |
 | AD-F2 | Payment records | Partial |  |
 | AD-F3 | Salon earnings | Existing |  |
-| AD-F4 | Commissions | Partial | One rate applied to past bookings too |
+| AD-F4 | Commissions | Existing | Each booking keeps its commission rate; later changes do not alter past totals (tested) |
 | AD-F5 | Settlements | Existing | Outstanding amount per salon using the agreed commission |
 | AD-F6 | Payouts | Existing | Scheduled, processing, paid or failed; simulated |
 | AD-F7 | Discrepancies | Partial | Completed bookings are checked against money records |
@@ -406,3 +406,207 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | EVAL-010 | Rollback | Existing | Roll back to the previous release |
 | EVAL-011 | Restricted traces with redaction | Partial | Admin only |
 | EVAL-012 | Privacy and security tests every release | Existing | Always in the set |
+
+## What is left in each partial area
+
+**State:** what the current behaviour is. **Blocker:** what the remaining work needs first. **Evidence:** automated tests (listed below) that cover the part that works; "No test" means it was checked by reading the code only.
+
+| Blocker | Areas |
+|---|---|
+| Code | 93 |
+| Data model | 16 |
+| External provider | 13 |
+| Product decision | 27 |
+| Security | 9 |
+
+| ID | State | Blocker | Evidence | Next action |
+|---|---|---|---|---|
+| BB-006 | Works, with a gap | Code | T3, T4, T30 | Serve the slot list from the server so search and enforcement share one code path. |
+| BB-017 | Works, with a gap | Code | T16, T33 | Keep previous values for private customer notes and category edits. |
+| BB-019 | Works, with a gap | Product decision | T29 | Choose which regions and time zones to support, then store a time zone and compute "today" in it. |
+| BB-020 | Works, with a gap | Security | T34 | Decide whether admin list screens count as record views; record views on the server rather than from the client. |
+| CA-A1 | Works, with a gap | External provider | T10 | Phone or social sign-up needs an SMS or identity provider. |
+| CA-A2 | Works, with a gap | External provider | T2 | Password reset needs email delivery. Add account lockout in code. |
+| CA-A3 | Works, with a gap | Code | No test | Add password change, sign out everywhere and self-serve account deletion. |
+| CA-B1 | Works, with a gap | Product decision | No test | Agree the recommendation rule, then rank the home list by it. |
+| CA-B3 | Works, with a gap | Code | No test | Add suggestions, recent searches and typo tolerance. |
+| CA-B4 | Works, with a gap | Code | No test | Add price, rating and availability filters and a sort control. |
+| CA-C1 | Works, with a gap | Code | T18 | Show a verified badge on the salon page. |
+| CA-C3 | Works, with a gap | Data model | No test | Add service variants and add-ons to the service record. |
+| CA-C4 | Works, with a gap | Data model | No test | Add professional bio, languages and per-professional reviews. |
+| CA-C5 | Works, with a gap | Code | T23 | Show weekly business hours next to live slots. |
+| CA-C6 | Works, with a gap | Code | No test | Add review filters and salon replies. |
+| CA-C9 | Works, with a gap | Code | No test | Add call, directions and share actions. |
+| CA-D6 | Works, with a gap | Data model | T28 | Group booking needs several guests on one booking. |
+| CA-D7 | Works, with a gap | Code | No test | Show the cancellation policy on the checkout summary. |
+| CA-E7 | Works, with a gap | Code | No test | Add a confirmation screen with reference, time and policy. |
+| CA-E9 | Works, with a gap | Code | T11 | Save the checkout draft so it survives a reload. |
+| CA-F1 | Works, with a gap | Code | No test | Group appointments into upcoming and past. |
+| CA-F4 | Works, with a gap | Product decision | T22 | Confirm the reschedule fee rule for late customer moves. |
+| CA-F6 | Works, with a gap | Code | T7 | Add self check-in and a late-arrival rule. |
+| CA-G1 | Simulated | External provider | T24 | Email and push need a delivery provider. |
+| CA-G3 | Simulated | Product decision | T3 | Deterministic rules stand in for a model. Choose a model and budget before changing this. |
+| CA-G4 | Simulated | External provider | T20 | Card disputes need a payment gateway, which you have ruled out for now. |
+| CA-G5 | Works, with a gap | Code | T19 | Add attachments and a help article list. |
+| SA-A1 | Works, with a gap | Code | T14 | Add a public business registration form that lands in the approval queue. |
+| SA-A2 | Works, with a gap | External provider | T18 | Document upload needs file storage. |
+| SA-A3 | Works, with a gap | Code | No test | Let salons edit address, contact and policy text with validation tests. |
+| SA-A7 | Works, with a gap | Data model | T23 | Add holidays and per-day hours. |
+| SA-B4 | Works, with a gap | Code | T28 | Add unconfirmed requests, unpaid balances and open complaints to the list. |
+| SA-B5 | Works, with a gap | Code | No test | Add date ranges, staff utilisation and repeat rate. |
+| SA-C2 | Works, with a gap | Data model | No test | Add blocked-time records, then drag and drop. |
+| SA-C5 | Works, with a gap | Code | T22 | Flag existing bookings when a shift or opening hours change. |
+| SA-C6 | Works, with a gap | Code | T22 | Allow changing services or professional on an existing booking. |
+| SA-D3 | Works, with a gap | Code | T26 | Show the customer's booking note and contact to the salon. |
+| SA-E4 | Works, with a gap | Product decision | T17 | Agree a grace period, then enforce it on the server. |
+| SA-E5 | Works, with a gap | Code | T28 | Capture a phone number and allow "start now" walk-ins. |
+| SA-F2 | Works, with a gap | Data model | No test | Add profile fields: contact, bio, languages. |
+| SA-F4 | Works, with a gap | Data model | T5 | Assign individual services to professionals, not only categories. |
+| SA-F5 | Works, with a gap | Data model | No test | Add days off and leave records. |
+| SA-F7 | Works, with a gap | Data model | No test | Needs individual staff sign-ins (SA-F3). |
+| SA-G3 | Works, with a gap | Data model | T33 | Add price ranges or starting-from prices. |
+| SA-G5 | Works, with a gap | Code | T21 | Add category rename and merge (with AD-H2). |
+| SA-G7 | Works, with a gap | Data model | T5 | Same change as SA-F4. |
+| SA-G8 | Works, with a gap | Data model | T16 | Add packages and add-ons to the service model. |
+| SA-H5 | Works, with a gap | Code | T26 | Add saved segments over tags and visit history. |
+| SA-H6 | Simulated | External provider | T28 | Messages stay in the app. Email or SMS needs a provider. |
+| SA-I1 | Works, with a gap | Code | No test | Add salon replies to reviews. |
+| SA-I2 | Works, with a gap | Code | T24 | Let salons choose which notices they receive. |
+| SA-I3 | Works, with a gap | Code | No test | Add date range, staff and cancellation reports. |
+| SA-I4 | Works, with a gap | Code | T23 | Gather hours, booking rules and policy text on one settings screen. |
+| SA-I5 | Simulated | Code | T20 | Show the salon its payouts and outstanding balance. |
+| SA-I8 | Works, with a gap | Security | T34 | Record sign-ins and show them to the salon. |
+| AD-A1 | Works, with a gap | Code | No test | Add date range and more marketplace measures. |
+| AD-A2 | Works, with a gap | Code | No test | Add filters by salon, area and date. |
+| AD-A3 | Works, with a gap | Code | No test | Add retention and new versus returning. |
+| AD-A4 | Works, with a gap | Code | T29 | Add failed bookings, stuck payments and ledger mismatches to one queue. |
+| AD-B2 | Works, with a gap | Code | T18 | Build an application review screen with request-changes and reject. |
+| AD-B3 | Works, with a gap | External provider | T18 | Document checklist needs uploads and file storage. |
+| AD-B5 | Works, with a gap | Code | No test | Add a salon profile review page next to its catalogue. |
+| AD-B7 | Works, with a gap | Code | T19 | Add complaint status and trend per salon. |
+| AD-C2 | Works, with a gap | Code | No test | Add filters by status, date and salon. |
+| AD-C4 | Works, with a gap | Code | No test | Add status counts and filters on the appointments page. |
+| AD-C6 | Works, with a gap | Product decision | T29 | Decide which other corrections an admin may make. |
+| AD-D1 | Works, with a gap | Code | No test | Link each customer to their bookings and cases. |
+| AD-D2 | Works, with a gap | Code | No test | Search by email and phone. |
+| AD-D3 | Works, with a gap | Code | T29 | Show a dated activity timeline. |
+| AD-D4 | Works, with a gap | Code | T19 | Add a customer report type separate from tickets. |
+| AD-D6 | Works, with a gap | Security | No test | Design verified, audited account deletion. |
+| AD-E4 | Works, with a gap | Code | T25 | Require and store a reason when hiding a review. |
+| AD-E6 | Works, with a gap | Product decision | No test | Agree risk signals and thresholds. |
+| AD-F1 | Simulated | External provider | T13 | The ledger is server-written but simulated; reconcile with a gateway later. |
+| AD-F2 | Simulated | External provider | T13 | Same as AD-F1. |
+| AD-F7 | Simulated | Code | T20 | Report ledger mismatches in a reconciliation view. |
+| AD-G2 | Simulated | External provider | T19 | Card disputes need a gateway. |
+| AD-G3 | Simulated | Code | T16 | Join booking history and ledger rows in one timeline. |
+| AD-G4 | Simulated | Code | T20 | Add partial approval and a required decision note. |
+| AD-H1 | Works, with a gap | Code | T29 | Group every marketplace setting on one screen with history. |
+| AD-H2 | Works, with a gap | Code | T21 | Add rename and merge for categories. |
+| AD-H3 | Works, with a gap | Code | T16, T32 | Add a policy version list with effective dates. |
+| AD-H4 | Works, with a gap | Product decision | T16 | Decide whether the platform funds promotions. |
+| AD-H6 | Works, with a gap | Product decision | T29 | Agree ranking rules beyond featured. |
+| AD-H7 | Works, with a gap | Code | No test | Add gaps by area and category. |
+| AD-H8 | Works, with a gap | Code | T27 | Add more feature switches. |
+| AD-I1 | Works, with a gap | Product decision | T27 | Depends on the model choice. |
+| AD-I2 | Works, with a gap | Product decision | No test | Make supported tasks editable once a model exists. |
+| AD-I3 | Works, with a gap | Product decision | No test | Add editable knowledge sources once a model exists. |
+| AD-I4 | Works, with a gap | Security | No test | Keep tools read-only until write actions are designed. |
+| AD-I5 | Blocked | Product decision | No test | There are no prompts until a model is chosen. |
+| AD-I6 | Works, with a gap | Code | T27 | Add filters and a review queue for feedback. |
+| AD-J3 | Works, with a gap | Security | T2, T25 | Add two-step sign-in for admins. |
+| AD-J5 | Works, with a gap | Code | T33, T34 | Add paging, filters and export to the activity log. |
+| AD-K3 | Works, with a gap | Code | T19 | Add internal notes on cases. |
+| AC-A3 | Works, with a gap | Code | No test | Persist the session and show its history. |
+| AC-B1 | Simulated | Product decision | No test | Keyword rules until a model is chosen. |
+| AC-B2 | Works, with a gap | Code | No test | Extract date, area and professional as well. |
+| AC-B3 | Works, with a gap | Code | No test | Ask for the specific missing detail. |
+| AC-B4 | Works, with a gap | Code | No test | Handle corrections to budget and time without losing the treatment. |
+| AC-C1 | Works, with a gap | Code | No test | Add area and rating search. |
+| AC-C2 | Works, with a gap | Code | No test | Give a reason with each recommendation. |
+| AC-C3 | Works, with a gap | Code | No test | Add rating, distance and policy to the comparison. |
+| AC-D1 | Works, with a gap | Data model | No test | Needs written service descriptions on every service. |
+| AC-D2 | Works, with a gap | Data model | No test | Same as AC-D1. |
+| AC-D3 | Works, with a gap | Code | No test | Handle three or more treatments. |
+| AC-E1 | Works, with a gap | Code | No test | Search any requested date, not only today. |
+| AC-E2 | Works, with a gap | Code | No test | Say why a time is unavailable. |
+| AC-G1 | Works, with a gap | Code | No test | Include deposit, fee and discount in the cost answer. |
+| AC-G2 | Simulated | External provider | No test | Payment is simulated by your decision. |
+| AC-G4 | Works, with a gap | Product decision | No test | Decide whether the concierge may open a refund request. |
+| AC-H3 | Works, with a gap | Product decision | No test | Decide whether the concierge may cancel after confirmation. |
+| AC-H4 | Works, with a gap | Product decision | No test | Decide whether the concierge may reschedule. |
+| AC-H6 | Works, with a gap | Code | T31 | Report per-service progress in the answer. |
+| AC-I1 | Works, with a gap | Data model | No test | Same as AC-D1. |
+| AC-I2 | Simulated | Product decision | No test | Keyword answers until a model is chosen. |
+| AC-I4 | Works, with a gap | Code | No test | Answer coverage and category questions. |
+| AC-J1 | Works, with a gap | Code | No test | Add repeated-failure and safety triggers with tests. |
+| AC-J3 | Works, with a gap | Product decision | T19 | Live chat needs a staffing decision. |
+| AC-K1 | Works, with a gap | Code | No test | Keep date, area and budget across turns. |
+| AC-K2 | Works, with a gap | Product decision | No test | Agree which history may personalise answers. |
+| AC-L3 | Works, with a gap | Security | No test | Grow the refusal test set; keyword rules can be bypassed. |
+| EL-B1 | Works, with a gap | Code | T27 | Support more than one dataset. |
+| EL-B2 | Works, with a gap | Code | T27 | Keep edit history for test cases. |
+| EL-B3 | Simulated | Product decision | No test | Persona-based generation needs a model. |
+| EL-C1 | Works, with a gap | Code | T27 | Allow tool and state expectations on authored cases. |
+| EL-C2 | Works, with a gap | Code | No test | Add phrasing variants per intent. |
+| EL-C3 | Works, with a gap | Code | No test | Add tool and state expectations. |
+| EL-C5 | Works, with a gap | Code | T27 | Add a requirement coverage view. |
+| EL-D2 | Works, with a gap | Product decision | No test | Needs more than two engine variants. |
+| EL-D4 | Works, with a gap | Code | No test | Add run filters by dataset and severity. |
+| EL-E3 | Works, with a gap | Code | No test | Add severity per case and block release on critical. |
+| EL-E4 | Works, with a gap | Code | T27 | Compare two runs case by case. |
+| EL-E6 | Works, with a gap | Code | T27 | Chart pass rate by group over time. |
+| EL-F1 | Works, with a gap | Code | No test | Support multi-turn cases and traces. |
+| EL-F4 | Works, with a gap | Code | No test | Record intermediate tool results. |
+| EL-F5 | Works, with a gap | Code | No test | Assert expected state changes, not only no change. |
+| EL-F6 | Works, with a gap | Code | No test | Name the failing step per turn. |
+| EL-G | Works, with a gap | Code | T27 | Add reviewer queues and a second reviewer. |
+| EL-H2 | Works, with a gap | Code | No test | Break failures down by tool. |
+| EL-H3 | Simulated | Product decision | No test | Model cost does not apply until a model exists. |
+| EL-H5 | Works, with a gap | Code | T27 | Add bulk review. |
+| EL-H6 | Works, with a gap | Code | No test | Export follow-up items with results. |
+| EL-I | Works, with a gap | Security | No test | Add adversarial cases beyond the three groups. |
+| EL-J1 | Blocked | Product decision | No test | No prompts until a model is chosen. |
+| EL-J2 | Simulated | Product decision | T27 | No model version until a model is chosen. |
+| EL-J4 | Works, with a gap | Code | T27 | Add staged rollout. |
+| EL-J5 | Works, with a gap | Code | T27 | Show what changed between releases. |
+| EL-K | Blocked | External provider | No test | Needs a deployed service with monitoring. |
+| EL-L | Works, with a gap | Data model | T25 | Add lab-specific roles (needs the multi-role decision). |
+| AI-007 | Works, with a gap | Code | No test | State in every availability answer that nothing is reserved. |
+| AI-016 | Works, with a gap | Code | No test | Label estimates separately from live status. |
+| AI-018 | Blocked | Product decision | No test | Decide whether to store conversations and for how long. |
+| EVAL-001 | Simulated | Product decision | T27 | Record model and prompt versions once they exist. |
+| EVAL-004 | Simulated | External provider | T27 | Blocking a deployment needs a deployment pipeline. |
+| EVAL-005 | Works, with a gap | Code | No test | Add expected state-change assertions. |
+| EVAL-009 | Works, with a gap | Security | T27 | Compute release scores on the server. |
+| EVAL-011 | Works, with a gap | Security | No test | Redact personal data in traces. |
+
+### Evidence tests (`app/test/api.test.mjs`)
+
+- T2: wrong password rejected
+- T3: customer sees own booking details but only anonymised busy slots for others
+- T4: booking is created server-side, then a conflicting one is rejected (double booking)
+- T5: client cannot lower prices or book outside shift
+- T7: seller can advance own bookings with valid transitions only; sees no other salons
+- T10: registration creates a customer with an empty history
+- T11: declined payment keeps the booking (held, blocks the slot); retry success confirms it and notifies the salon
+- T13: a successful booking gets exactly one server-made ledger row (client ledger spam ignored)
+- T14: admin can create a salon account; others cannot; new owner sees only their own empty salon
+- T16: server applies the coupon code, keeps history and policy, and writes the money records itself
+- T17: a late cancellation keeps the fee agreed at booking time
+- T18: verification and listing are separate, decisions need a reason and are audited
+- T19: support cases follow their own lifecycle
+- T20: refunds and payouts are separate processes with server-checked amounts
+- T21: categories are central: services must use one the admin manages
+- T22: request-to-book, salon move and salon cancel need the salon and a reason
+- T23: opening hours are enforced and a deposit booking cannot close with money owing
+- T24: optional notices can be switched off; booking notices cannot
+- T25: admin roles limit what an admin can change
+- T26: a salon keeps private customer notes and can block online booking
+- T27: AI feedback, authored cases, release approval and rollback are stored and checked
+- T28: guest name, waitlist, paying the balance, salon messages and salon history
+- T29: platform correction, account disable, booking rules and featured salons
+- T30: the server keeps the turnaround buffer between different bookings
+- T31: each service line is started and finished before a multi-service visit closes
+- T32: commission owed stays at the rate agreed when the booking was made
+- T33: catalogue edits keep before and after values; unchanged saves add nothing
+- T34: opening a personal record is logged, and only for people who can see it

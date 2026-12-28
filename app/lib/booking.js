@@ -64,12 +64,14 @@ export function validateBooking(b, ctx) {
   }
 
   // Conflicts with other live bookings in the same salon on that date.
+  // The turnaround buffer also applies between different bookings that share a professional or resource.
+  const gap = ctx.buffer ?? BUFFER_MIN;
   for (const o of bookings) {
     if (o.id === b.id || o.salon !== b.salon || o.date !== b.date || !isLive(o)) continue;
     for (const oi of o.items) {
       const oEnd = oi.end + (o.delay || 0);
       for (const it of b.items) {
-        if (it.start < oEnd && it.end > oi.start && (it.staff === oi.staff || it.resource === oi.resource)) {
+        if (it.start < oEnd + gap && it.end + gap > oi.start && (it.staff === oi.staff || it.resource === oi.resource)) {
           return 'This time is no longer available.';
         }
       }
@@ -81,7 +83,8 @@ export function validateBooking(b, ctx) {
 /** Allowed salon-side status transitions and the payment state each one produces. */
 export const SELLER_TRANSITIONS = {
   Requested: { Confirmed: null, Declined: 'Released' },
-  Confirmed: { 'Checked in': 'Captured', 'No-show': 'Released' },
+  // Check-in records attendance only. Taking the money is a separate event (the capture and collect actions).
+  Confirmed: { 'Checked in': null, 'No-show': 'Released' },
   'Checked in': { 'In service': null },
   'In service': { Completed: null },
 };
