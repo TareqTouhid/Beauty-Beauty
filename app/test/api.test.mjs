@@ -378,4 +378,32 @@ test('guest name, waitlist, paying the balance, salon messages and salon history
   const odd = newBooking(C, { date: '2027-03-10', start: hm(10, 15), end: hm(11), items: [{ service: 'h1-s1', name: 'Hair styling', staff: 's1a', start: hm(10, 15), end: hm(11), price: 120, resource: 'Hair' }] });
   assert.ok((await c.put({ ...C, bookings: [odd, ...C.bookings] })).json.errors.some((e) => /every 30/.test(e)));
 });
+
+test('platform correction, account disable, booking rules and featured salons', async () => {
+  const c = await login('customer@beautybeauty.test'); let C = await c.get();
+  const b = newBooking(C, { date: '2027-03-16' });
+  await c.put({ ...C, bookings: [b, ...C.bookings] });
+  const a = await login('admin@beautybeauty.test'); let A = await a.get();
+  const put = async (patch) => { const r = await a.put({ ...A, ...patch }); A = r.json.state; return r.json.errors; };
+  const cancel = (reason) => put({ bookings: A.bookings.map((x) => (x.id === b.id ? { ...x, status: 'Cancelled', reason } : x)) });
+  assert.ok((await cancel('')).some((e) => /reason/.test(e)));
+  assert.deepEqual(await cancel('Duplicate'), []);
+  assert.ok(A.audit.some((x) => x.action === 'Booking corrected'));
+  await put({ salons: A.salons.map((x) => (x.id === 's2' ? { ...x, featured: true } : x)), settings: { ...A.settings, maxDays: 30 } });
+  assert.equal(A.salons.find((x) => x.id === 's2').featured, true);
+  C = await c.get();
+  const far = newBooking(C, { date: '2027-04-20' });
+  assert.ok((await c.put({ ...C, bookings: [far, ...C.bookings] })).json.errors.some((e) => /30 days/.test(e)));
+  A = await a.get();
+  assert.ok(A.failures.some((x) => /30 days/.test(x.reason)));
+  await put({ settings: { ...A.settings, maxDays: 180 } });
+  const reg = await fetch(base + '/api/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'off@example.com', password: 'long-enough-1', name: 'Off' }) });
+  assert.equal(reg.status, 200);
+  A = await a.get();
+  const acc = A.accounts.find((x) => x.name === 'Off');
+  assert.ok((await put({ account: { id: acc.id, disabled: true } })).some((e) => /reason/.test(e)));
+  assert.deepEqual(await put({ account: { id: acc.id, disabled: true, reason: 'Abuse' } }), []);
+  const after = await fetch(base + '/api/state', { headers: { cookie: reg.headers.get('set-cookie').split(';')[0] } });
+  assert.equal(after.status, 401);
+});
 test.after(() => server.close());

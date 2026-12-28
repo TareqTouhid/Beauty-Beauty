@@ -21,6 +21,7 @@ export function validateBooking(b, ctx) {
   if (!salon || !salon.approved) return 'This salon is not accepting bookings.';
   if (typeof b.date !== 'string' || !DATE_RE.test(b.date)) return 'Invalid date.';
   if (b.date < today) return 'This date is in the past.';
+  if ((Date.parse(b.date) - Date.parse(today)) / 864e5 > (ctx.maxDays ?? 180)) return `Bookings open ${ctx.maxDays ?? 180} days ahead.`;
   if (!Array.isArray(b.items) || b.items.length < 1 || b.items.length > 8) return 'Choose between 1 and 8 services.';
   if (salon.slotStep && b.start % salon.slotStep !== 0) return `Appointments here start every ${salon.slotStep} minutes.`;
   if (salon.closedDays?.includes(new Date(b.date + 'T00:00:00Z').getUTCDay())) return 'The salon is closed on this day.';
@@ -40,7 +41,7 @@ export function validateBooking(b, ctx) {
     if (it.start < st.start || it.end > st.end) return 'Outside the professional\'s working hours.';
     if (it.start < st.breakEnd && it.end > st.breakStart) return 'The professional is on a break at this time.';
     if (it.resource !== svc.resource) return 'Resource mismatch.';
-    if (prev && it.start < prev.end + BUFFER_MIN) return 'Services need a 10 minute gap between them.';
+    if (prev && it.start < prev.end + (ctx.buffer ?? BUFFER_MIN)) return `Services need a ${ctx.buffer ?? BUFFER_MIN} minute gap between them.`;
     // Price integrity: new bookings pay list price; reschedules keep the price originally agreed.
     const expected = existing ? (existing.items[idx]?.price ?? svc.price) : svc.price;
     if (it.price !== expected) return 'Price mismatch.';
