@@ -497,3 +497,96 @@ test('opening a personal record is logged, and only for people who can see it', 
   assert.equal((await c.get()).accessLog.length, 0);
 });
 test.after(() => server.close());
+
+const post = async (who, path, body) => {
+  const r = await fetch(base + path, { method: 'POST', headers: { cookie: who.cookie, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  return { status: r.status, json: await r.json() };
+};
+const salonEmail = ['salon', 'beautybeauty.test'].join('@'), customerEmail = ['customer', 'beautybeauty.test'].join('@');
+
+test('existing data moves to one business per salon with an owner, and migrating again changes nothing', () => {
+  const salons = store.all('salons');
+  assert.ok(salons.every((s) => s.businessId));
+  const before = [store.all('businesses').length, store.all('memberships').length];
+  store.migrate();
+  assert.deepEqual([store.all('businesses').length, store.all('memberships').length], before);
+  assert.equal(store.branchesFor(store.userByEmail(salonEmail).id)[0].role, 'owner');
+});
+
+test('an owner adds a branch and switches to it; other branches stay separate', async () => {
+  const owner = await login(salonEmail);
+  let r = await post(owner, '/api/business/branches', { name: 'North Studio', area: 'Al Olaya' });
+  assert.equal(r.status, 200);
+  const branch = r.json.salon;
+  assert.equal((await post(owner, '/api/context', { role: 'seller', salon: branch })).status, 200);
+  let S = await owner.get();
+  assert.equal(S.seller, branch);
+  assert.equal(S.bookings.length, 0);
+  assert.equal(S.salons.find((s) => s.id === branch).verification, 'Submitted');
+  assert.equal(S.workspace.branches.length, 2);
+  assert.equal((await post(owner, '/api/context', { role: 'seller', salon: 's2' })).status, 403, 'not their branch');
+  await post(owner, '/api/context', { role: 'seller', salon: 's1' });
+  S = await owner.get();
+  assert.equal(S.seller, 's1');
+});
+
+test('one account is both customer and staff, and each role can only do its own work', async () => {
+  const owner = await login(salonEmail);
+  let r = await post(owner, '/api/business/members', { email: customerEmail, role: 'professional', branches: ['s1'] });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.password, undefined, 'an existing account keeps its password');
+  assert.equal((await post(owner, '/api/business/members', { email: customerEmail, role: 'manager', branches: ['s1'] })).status, 400);
+  assert.equal((await post(owner, '/api/business/members', { email: ['x', 'y.test'].join('@'), name: 'X', role: 'manager', branches: ['s2'] })).status, 400, 'cannot grant another business’s salon');
+
+  const person = await login(customerEmail);
+  let S = await person.get();
+  assert.ok(!S.seller, 'starts as a customer');
+  assert.equal((await post(person, '/api/context', { role: 'seller', salon: 's1' })).status, 200);
+  S = await person.get();
+  assert.equal(S.seller, 's1');
+  assert.deepEqual(S.workspace.caps, ['bookings']);
+  assert.deepEqual([S.clients, S.ledger, S.payouts, S.workspace.team], [[], [], [], []]);
+  assert.equal((await post(person, '/api/business/branches', { name: 'Mine', area: 'Here' })).status, 400);
+  const mine = S.services.find((s) => s.salon === 's1');
+  const price = mine.price;
+  mine.price = price + 50;
+  await person.put(S);
+  assert.equal(store.all('services').find((s) => s.id === mine.id).price, price, 'professionals cannot edit the menu');
+
+  const member = S.workspace.branches[0];
+  const team = (await owner.get()).workspace.team;
+  const added = team.find((m) => m.email === customerEmail);
+  const self = team.find((m) => m.me);
+  assert.equal((await post(owner, '/api/business/members/remove', { userId: self.userId })).status, 400, 'last owner stays');
+  assert.equal((await post(owner, '/api/business/members/remove', { userId: added.userId })).status, 200);
+  S = await person.get();
+  assert.ok(!S.seller, 'access ends at once');
+  assert.ok(member.business);
+});
+
+test('a finance member handles payments but cannot change the schedule', async () => {
+  const owner = await login(salonEmail);
+  const email = ['finance', 'beautybeauty.test'].join('@');
+  const r = await post(owner, '/api/business/members', { email, name: 'Fin', role: 'finance', branches: 'all' });
+  assert.ok(r.json.password);
+  const user = store.userByEmail(email);
+  assert.ok(store.setContext(user.id, 'finance-test', { role: 'seller', salon: 's1' }));
+  const acting = store.actingUser(user, store.getKv('ctx:finance-test'));
+  const S = store.stateFor(acting);
+  const b = S.bookings.find((x) => x.status === 'Confirmed');
+  const res = store.applyState(acting, { ...S, bookings: S.bookings.map((x) => (x.id === b.id ? { ...x, status: 'Cancelled', reason: 'no' } : x)) });
+  assert.ok(res.errors.some((e) => /role/.test(e)));
+  assert.equal(store.stateFor(acting).bookings.find((x) => x.id === b.id).status, 'Confirmed');
+});
+
+test('a new salon account for an existing customer keeps one login', async () => {
+  const admin = await login(['admin', 'beautybeauty.test'].join('@'));
+  store.createCustomer({ name: 'Dual Person', email: ['dual', 'beautybeauty.test'].join('@'), password: 'a-long-password-1' });
+  const r = await post(admin, '/api/admin/salon-accounts', { email: ['dual', 'beautybeauty.test'].join('@'), ownerName: 'Dual Person', salonName: 'Dual Studio', area: 'Malaz' });
+  assert.equal(r.status, 200);
+  assert.equal(r.json.password, undefined);
+  const u = store.userByEmail(['dual', 'beautybeauty.test'].join('@'));
+  assert.equal(u.role, 'customer');
+  assert.equal(store.branchesFor(u.id)[0].name, 'Dual Studio');
+  assert.ok((await admin.get()).workspace.businesses.some((b) => b.name === 'Dual Studio'));
+});

@@ -5,7 +5,7 @@ import { readFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { validateBooking, isLive, cancellationFee, SELLER_TRANSITIONS } from './booking.js';
 
-import { DEFAULT_CATEGORIES, VERIFICATION, LISTING, salonStatus, caseStatus, canMoveCase, REFUND_NEXT, PAYOUT_NEXT, collected, salonBalance, ADMIN_ROLES } from './governance.js';
+import { DEFAULT_CATEGORIES, VERIFICATION, LISTING, salonStatus, caseStatus, canMoveCase, REFUND_NEXT, PAYOUT_NEXT, collected, salonBalance, ADMIN_ROLES, MEMBER_ROLES } from './governance.js';
 
 const SEED = JSON.parse(readFileSync(new URL('./seed.json', import.meta.url), 'utf8'));
 export const TODAY = process.env.BB_TODAY || '2027-01-24';
@@ -58,6 +58,25 @@ export class Store {
   // ---------- seeding ----------
   /** Seeds demo data on first run. Returns generated credentials (once) or null. */
   seedIfEmpty() {
+    const first = this.seed();
+    this.migrate();
+    return first;
+  }
+  /** Brings older data up to the business, branch and membership model. Safe to run on every start. */
+  migrate() {
+    for (const s of this.all('salons')) {
+      if (s.businessId) continue;
+      const id = 'biz-' + s.__id;
+      this.put('businesses', id, { id, name: s.name, createdAt: new Date().toISOString() });
+      this.put('salons', s.__id, { ...this.strip(s), businessId: id }, s.__salon, s.__owner);
+    }
+    for (const u of this.q("SELECT id,salon FROM users WHERE role='seller'").all()) {
+      const salon = this.all('salons').find((s) => s.__id === u.salon);
+      // A removed member keeps an inactive row, so the migration never hands access back.
+      if (salon && !this.all('memberships').some((m) => m.userId === u.id)) this.addMember(salon.businessId, u.id, 'owner', 'all');
+    }
+  }
+  seed() {
     if (this.q('SELECT COUNT(*) c FROM users').get().c) return null;
     const pw = process.env.BB_DEMO_PASSWORD || randomBytes(9).toString('base64url');
     const mk = (id, email, name, role, salon) =>
@@ -144,12 +163,105 @@ export class Store {
     const admin = user.role === 'admin';
     const ok = kind === 'booking' ? this.all('bookings').some((b) => b.id === id && (admin || b.salon === user.salon))
       : kind === 'case' ? this.all('issues').some((i) => i.id === id && (admin || i.__salon === user.salon || i.salon === user.salon))
-        : kind === 'client' ? !admin && this.clients(user.salon, this.all('bookings')).some((c) => c.key === id)
+        : kind === 'client' ? !admin && MEMBER_ROLES[user.memberRole || 'owner'].includes('clients') && this.clients(user.salon, this.all('bookings')).some((c) => c.key === id)
           : kind === 'account' ? admin && this.accounts([]).some((a) => a.id === id) : false;
     if (!ok) return false;
     const key = rid('V-', 10);
     this.put('access', key, { id: key, at: new Date().toISOString(), actor: user.name, role: user.role, action: `Viewed ${kind}`, target: id }, user.salon || null, user.id);
     return true;
+  }
+  addMember(businessId, userId, role, branches) {
+    const id = `${businessId}:${userId}`;
+    this.put('memberships', id, { id, businessId, userId, role, branches, active: true }, null, userId);
+  }
+  memberships(userId) { return this.all('memberships').filter((m) => m.userId === userId && m.active); }
+  /** Every branch this account can work in, with the role it holds there. */
+  branchesFor(userId) {
+    const salons = this.all('salons').reverse(), names = new Map(this.all('businesses').map((b) => [b.id, b.name]));
+    return this.memberships(userId).flatMap((m) => salons
+      .filter((s) => s.businessId === m.businessId && (m.branches === 'all' || m.branches.includes(s.__id)))
+      .map((s) => ({ salon: s.__id, name: s.name, businessId: m.businessId, business: names.get(m.businessId) || '', role: m.role })));
+  }
+  /**
+   * The same person acting as a customer, in one branch, or as an admin. `want` is what they last picked;
+   * anything they no longer hold falls back safely. Admin accounts stay separate from the other two.
+   */
+  actingUser(u, want) {
+    if (!u || u.role === 'admin') return u;
+    const branches = this.branchesFor(u.id);
+    const role = want?.role || (u.role === 'seller' ? 'seller' : 'customer');
+    const branch = role === 'seller' ? branches.find((b) => b.salon === want?.salon) || branches[0] : null;
+    return branch ? { ...u, role: 'seller', salon: branch.salon, memberRole: branch.role, businessId: branch.businessId } : { ...u, role: 'customer', salon: null };
+  }
+  /** Stores which app and branch a session is using. Returns false for anything the account does not hold. */
+  setContext(userId, key, { role, salon } = {}) {
+    const u = this.userById(userId);
+    if (!u || u.role === 'admin') return false;
+    if (role !== 'customer' && !(role === 'seller' && this.branchesFor(userId).some((b) => b.salon === salon))) return false;
+    this.setKv('ctx:' + key, { role, salon: role === 'seller' ? salon : null });
+    return true;
+  }
+  /** Branch and team changes. Only a business owner, acting in one of its branches, may make them. */
+  businessAction(user, action, input = {}) {
+    if (user.role !== 'seller' || !MEMBER_ROLES[user.memberRole]?.includes('team')) throw new Error('Only a business owner can do that.');
+    const businessId = user.businessId;
+    const members = () => this.all('memberships').filter((m) => m.businessId === businessId && m.active);
+    const branchIds = () => this.all('salons').filter((s) => s.businessId === businessId).map((s) => s.__id);
+    if (action === 'branches') {
+      const name = clip(input.name, 80).trim(), area = clip(input.area, 60).trim();
+      if (!name || !area) throw new Error('Enter the branch name and area.');
+      if (this.all('salons').some((s) => s.businessId === businessId && s.name.toLowerCase() === name.toLowerCase())) throw new Error('This business already has a branch with that name.');
+      if (branchIds().length >= 20) throw new Error('A business can have up to 20 branches here.');
+      const id = 's-' + rid('', 6).toLowerCase();
+      this.put('salons', id, { id, businessId, name, area, distance: '—', photo: 'salon', rating: 0, approved: false, verification: 'Submitted', listing: 'Unlisted', description: 'New branch — awaiting verification.' });
+      this.audit(user, 'Branch added', id, name);
+      return { salon: id };
+    }
+    if (action === 'members') {
+      const email = String(input.email || '').trim().toLowerCase(), name = clip(input.name, 80).trim();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 120) throw new Error('Enter a valid email address.');
+      if (!Object.hasOwn(MEMBER_ROLES, input.role)) throw new Error('Choose a role.');
+      const branches = input.branches === 'all' ? 'all' : (Array.isArray(input.branches) ? input.branches.filter((b) => branchIds().includes(b)) : []);
+      if (!branches.length) throw new Error('Choose at least one branch.');
+      let account = this.userByEmail(email), password;
+      if (account?.role === 'admin') throw new Error('Platform admin accounts cannot join a business.');
+      if (account && members().some((m) => m.userId === account.id)) throw new Error('This person is already on the team.');
+      if (members().length >= 50) throw new Error('A business can have up to 50 members here.');
+      if (!account) {
+        if (!name) throw new Error('Enter their name.');
+        password = randomBytes(9).toString('base64url');
+        const id = rid('u-', 10);
+        this.q('INSERT INTO users(id,email,name,role,pw,created) VALUES(?,?,?,?,?,?)').run(id, email, name, 'customer', hashPassword(password), new Date().toISOString());
+        account = this.userById(id);
+      }
+      this.addMember(businessId, account.id, input.role, branches);
+      this.put('notifs', rid('N'), { role: 'customer', text: `You were added to a business as ${input.role}. Switch to it from the top of the app.`, read: false, user: account.id }, null, null, Date.now());
+      this.audit(user, 'Team member added', account.id, `${input.role}, ${branches === 'all' ? 'all branches' : branches.join(', ')}`);
+      return { email, password };
+    }
+    if (action === 'members/remove') {
+      const m = members().find((x) => x.userId === input.userId);
+      if (!m) throw new Error('That person is not on the team.');
+      if (m.role === 'owner' && members().filter((x) => x.role === 'owner').length === 1) throw new Error('A business needs at least one owner.');
+      this.put('memberships', m.id, { ...this.strip(m), active: false }, null, m.userId);
+      this.audit(user, 'Team member removed', m.userId, m.role);
+      return {};
+    }
+    throw new Error('Unknown action.');
+  }
+  /** What the app needs to show the role switcher, and the team list for owners. */
+  workspace(user) {
+    if (user.role === 'admin') {
+      const salons = this.all('salons'), members = this.all('memberships').filter((m) => m.active);
+      return { businesses: this.all('businesses').map((b) => ({ id: b.id, name: b.name, members: members.filter((m) => m.businessId === b.id).length, branches: salons.filter((s) => s.businessId === b.id).map((s) => s.__id) })) };
+    }
+    const branches = this.branchesFor(user.id);
+    const caps = user.role === 'seller' ? MEMBER_ROLES[user.memberRole || 'owner'] : [];
+    const team = caps.includes('team') ? this.all('memberships').filter((m) => m.businessId === user.businessId && m.active).map((m) => {
+      const u = this.userById(m.userId);
+      return { userId: m.userId, name: u?.name || '', email: u?.email || '', role: m.role, branches: m.branches, me: m.userId === user.id };
+    }) : [];
+    return { branches, caps, memberRole: user.memberRole || '', team };
   }
   categories() { return this.getKv('categories', DEFAULT_CATEGORIES); }
   /** Append-only record of privileged actions. Nothing in the API can edit or delete it. */
@@ -178,13 +290,17 @@ export class Store {
     ownerName = clip(ownerName, 80).trim(); salonName = clip(salonName, 80).trim(); area = clip(area, 60).trim();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 120) throw new Error('Enter a valid email address.');
     if (!ownerName || !salonName) throw new Error('Enter the owner and salon names.');
-    if (this.userByEmail(email)) throw new Error('An account with this email already exists.');
-    const salonId = 's-' + rid('', 6).toLowerCase();
-    const password = randomBytes(9).toString('base64url');
+    const existing = this.userByEmail(email);
+    if (existing && existing.role !== 'customer') throw new Error('An account with this email already exists.');
+    const salonId = 's-' + rid('', 6).toLowerCase(), businessId = 'biz-' + salonId, userId = existing?.id || rid('u-', 10);
+    // A customer keeps their own password and simply gains the salon role.
+    const password = existing ? undefined : randomBytes(9).toString('base64url');
     this.db.exec('BEGIN IMMEDIATE');
     try {
-      this.put('salons', salonId, { id: salonId, name: salonName, area: area || 'Riyadh', distance: '—', photo: 'salon', rating: 0, approved: false, verification: 'Submitted', listing: 'Unlisted', description: 'New salon — awaiting verification.' }, null);
-      this.q('INSERT INTO users(id,email,name,role,pw,salon,created) VALUES(?,?,?,?,?,?,?)').run(rid('u-', 10), email, ownerName, 'seller', hashPassword(password), salonId, new Date().toISOString());
+      this.put('businesses', businessId, { id: businessId, name: salonName, createdAt: new Date().toISOString() });
+      this.put('salons', salonId, { id: salonId, businessId, name: salonName, area: area || 'Riyadh', distance: '—', photo: 'salon', rating: 0, approved: false, verification: 'Submitted', listing: 'Unlisted', description: 'New salon — awaiting verification.' }, null);
+      if (!existing) this.q('INSERT INTO users(id,email,name,role,pw,salon,created) VALUES(?,?,?,?,?,?,?)').run(userId, email, ownerName, 'seller', hashPassword(password), salonId, new Date().toISOString());
+      this.addMember(businessId, userId, 'owner', 'all');
       if (actor) this.audit(actor, 'Salon account created', salonId, salonName);
       this.db.exec('COMMIT');
     } catch (e) { try { this.db.exec('ROLLBACK'); } catch {} throw e; }
@@ -200,7 +316,7 @@ export class Store {
     const s = this.q('SELECT * FROM sessions WHERE token=?').get(sha(token));
     if (!s || s.expires < Date.now()) return null;
     if (this.getKv('disabled:' + s.user_id)) return null;
-    return this.userById(s.user_id);
+    return this.actingUser(this.userById(s.user_id), this.getKv('ctx:' + sha(token)));
   }
   endSession(token) { this.q('DELETE FROM sessions WHERE token=?').run(sha(token)); }
 
@@ -252,15 +368,17 @@ export class Store {
       const allLedger = D('ledger'), allPayouts = D('payouts'), commission = this.getKv('settings', SEED.settings).commission;
       for (const s of salons) if (role === 'admin' || s.id === user.salon) balances[s.id] = salonBalance(s.id, bookingsAll, allLedger, allPayouts, commission);
     }
+    const can = (cap) => role !== 'seller' || MEMBER_ROLES[user.memberRole || 'owner'].includes(cap);
     return {
-      clients: role === 'seller' ? this.clients(user.salon, bookingsAll) : [],
+      workspace: this.workspace(user),
+      clients: role === 'seller' && can('clients') ? this.clients(user.salon, bookingsAll) : [],
       adminRole: role === 'admin' ? this.adminRole(user.id) : '',
       concierge: this.concierge(),
       ...(role === 'admin' ? { evalCases: this.getKv('evalCases', []), evalReviews: this.getKv('evalReviews', {}), releases: this.getKv('releases', []), feedbackLog: this.getKv('feedback', []), accounts: this.accounts(bookingsAll), failures: this.getKv('failures', []) } : {}),
-      refunds, payouts, priceHistory, balances, categories: this.categories(), accessLog: role === 'customer' ? [] : D('access').filter((a) => role === 'admin' || a.__salon === user.salon).slice(0, 200).map((a) => this.strip(a)),
+      refunds: can('money') ? refunds : [], payouts: can('money') ? payouts : [], priceHistory, balances: can('money') ? balances : {}, categories: this.categories(), accessLog: role === 'customer' ? [] : D('access').filter((a) => role === 'admin' || a.__salon === user.salon).slice(0, 200).map((a) => this.strip(a)),
       audit: role === 'customer' ? [] : D('audit').filter((a) => role === 'admin' || a.__salon === user.salon).slice(0, 200).map((a) => this.strip(a)),
       salons: role === 'customer' ? salons.filter((s) => s.approved) : salons,
-      services, staff, bookings, coupons, issues, reviews, ledger, waitlist, notifs, favorites,
+      services, staff, bookings, coupons, issues, reviews, ledger: can('money') ? ledger : [], waitlist, notifs, favorites,
       profile: { name: user.name, email: user.email, phone: user.phone || '', prefs: this.prefs(user.id) },
       seller: user.salon || '', evalRun: role === 'admin' ? this.getKv('evalRun') : null, evalHistory: role === 'admin' ? this.getKv('evalHistory', []) : [],
       settings: this.getKv('settings', SEED.settings),
@@ -286,6 +404,8 @@ export class Store {
       const notifySalon = (salon, text) => this.put('notifs', rid('N'), { role: 'seller', text, read: false, salon }, null, null, Date.now());
       const notifyUser = (uid, text, optional) => uid && (!optional || this.prefs(uid)[optional]) && this.put('notifs', rid('N'), { role: 'customer', text, read: false, user: uid }, null, null, Date.now());
       const ownSalon = user.salon;
+      const can = (cap) => role !== 'seller' || MEMBER_ROLES[user.memberRole || 'owner'].includes(cap);
+      const refuse = () => err('Your role in this business does not allow that.');
       const settings = this.getKv('settings', SEED.settings);
       const currentPolicy = { cancelHours: settings.cancelHours, fee: settings.deposit, commission: settings.commission };
       // Money records are written by the server only.
@@ -302,14 +422,14 @@ export class Store {
 
       // --- bookings (the critical path) ---
       const current = new Map(this.all('bookings').map((b) => [b.id, b]));
-      for (const raw of list('bookings')) {
+      for (let raw of list('bookings')) {
         if (!raw || typeof raw.id !== 'string') continue;
         const ex = current.get(raw.id);
         const allForSalon = () => [...current.values()].filter((b) => b.salon === (ex?.salon ?? raw.salon));
         if (!ex) {
           if (!/^BB-[A-Z0-9]{4,10}$/.test(raw.id)) continue;
           const isCust = role === 'customer' && raw.owner === 'demo';
-          const isWalk = role === 'seller' && raw.salon === ownSalon && raw.owner === 'walkin';
+          const isWalk = role === 'seller' && can('bookings') && raw.salon === ownSalon && raw.owner === 'walkin';
           if (!isCust && !isWalk) { if (raw.owner !== 'other') err('Not allowed.'); continue; }
           const nb = {
             id: raw.id, salon: raw.salon, customer: isCust ? user.name : clip(raw.customer || 'Walk-in', 60), date: raw.date, start: raw.start, end: raw.end,
@@ -377,6 +497,14 @@ export class Store {
             if (bad) err(bad); else { next = logged(cand, role, 'Rescheduled', `${cur.date} ${hhmm(cur.start)} to ${cand.date} ${hhmm(cand.start)}`); changed = true; notifyUser(user.id, `${cur.id} rescheduled to ${cand.date}.`); notifySalon(cur.salon, `Booking ${cur.id} rescheduled to ${cand.date}.`); }
           }
         } else if (role === 'seller' && cur.salon === ownSalon) {
+          let ask = raw;
+          if (!can('money') && (raw.capture || raw.collect)) { refuse(); ask = { ...ask, capture: false, collect: false }; }
+          if (!can('bookings')) {
+            // Finance roles handle the money on a visit, never its schedule or progress.
+            if (raw.status !== cur.status || raw.start !== cur.start || raw.date !== cur.date) refuse();
+            ask = { id: raw.id, capture: ask.capture, collect: ask.collect };
+          }
+          raw = ask;
           const reason = clip(raw.reason, 300).trim();
           const online = !!__owner;
           if (Array.isArray(raw.items) && ['Checked in', 'In service'].includes(cur.status)) {
@@ -462,7 +590,7 @@ export class Store {
       const ownsBooking = (id) => { const b = current.get(id); return !!b && (role === 'admin' || (role === 'customer' && b.__owner === user.id) || (role === 'seller' && b.salon === ownSalon)); };
 
       // --- catalogue: salons / services / staff / coupons ---
-      const myCatalog = (o) => perms.includes('catalogue') || (role === 'seller' && o.salon === ownSalon);
+      const myCatalog = (o) => perms.includes('catalogue') || (role === 'seller' && can('catalogue') && o.salon === ownSalon);
       for (const s of list('services')) {
         if (!s || typeof s.id !== 'string' || !myCatalog(s) || !salons.has(s.salon)) continue;
         const ok = this.categories().includes(s.category) && isNum(s.price) && s.price >= 0 && s.price <= 100000 && isNum(s.duration) && s.duration >= 5 && s.duration <= 480 && typeof s.name === 'string' && s.name.trim();
@@ -523,7 +651,7 @@ export class Store {
             // Existing bookings are not silently cancelled; affected customers are told.
             if (before.approved && !next.approved) for (const b of current.values()) if (b.salon === old.id && b.status === 'Confirmed' && b.date >= TODAY) notifyUser(b.__owner, `${old.name} is not taking new bookings. ${b.id} on ${b.date} is under review.`);
           }
-        } else if (role === 'seller' && old.id === ownSalon) {
+        } else if (role === 'seller' && can('catalogue') && old.id === ownSalon) {
           Object.assign(next, { name: clip(s.name, 80).trim() || old.name, description: clip(s.description, 500) });
           for (const [k, max] of [['phone', 30], ['email', 120], ['address', 200], ['policyText', 1000]]) if (typeof s[k] === 'string') next[k] = clip(s[k], max).trim();
           if (['instant', 'request'].includes(s.confirmMode)) next.confirmMode = s.confirmMode;
@@ -598,7 +726,7 @@ export class Store {
           if (svc?.active && /^\d{4}-\d{2}-\d{2}$/.test(w.date) && w.date >= TODAY) { this.put('waitlist', w.id, { id: w.id, customer: user.name, service: svc.id, date: w.date, status: 'Waiting' }, svc.salon, user.id); notifySalon(svc.salon, `${user.name} joined the waitlist for ${svc.name} on ${w.date}.`); }
           continue;
         }
-        if (ex && ((role === 'seller' && ex.__salon === ownSalon)) && ['Waiting', 'Booked', 'Cancelled'].includes(w.status)) this.put('waitlist', ex.id, { ...this.strip(ex), status: w.status }, ex.__salon);
+        if (ex && ((role === 'seller' && can('bookings') && ex.__salon === ownSalon)) && ['Waiting', 'Booked', 'Cancelled'].includes(w.status)) this.put('waitlist', ex.id, { ...this.strip(ex), status: w.status }, ex.__salon);
       }
       // --- refunds: their own record and lifecycle, separate from booking status and payouts ---
       const refunds = new Map(this.all('refunds').map((r) => [r.id, r]));
@@ -736,12 +864,12 @@ export class Store {
         }
       }
       const msg = inc.message;
-      if (role === 'seller' && msg && clip(msg.text, 300).trim()) {
+      if (role === 'seller' && can('clients') && msg && clip(msg.text, 300).trim()) {
         const to = [...current.values()].find((x) => x.salon === ownSalon && x.__owner && clientKey(ownSalon, x.__owner) === msg.key);
         if (to) { notifyUser(to.__owner, `${salons.get(ownSalon).name}: ${clip(msg.text, 300).trim()}`); this.audit(user, 'Message sent', msg.key); }
       }
       if (role === 'seller' && Array.isArray(inc.clients)) {
-        const mine = new Map(this.clients(ownSalon, this.all('bookings')).map((c) => [c.key, c]));
+        const mine = new Map((can('clients') ? this.clients(ownSalon, this.all('bookings')) : []).map((c) => [c.key, c]));
         for (const c of inc.clients.slice(0, 500)) {
           const old = mine.get(c?.key);
           if (!old) continue;

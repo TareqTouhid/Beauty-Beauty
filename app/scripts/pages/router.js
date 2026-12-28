@@ -8,6 +8,7 @@ function open() {
   try { db = raw && JSON.parse(raw); } catch { db = null; }
   TABLES = db || emptyTables();
   const store = new Store(':memory:');
+  if (db) { store.migrate(); commit(store); }
   if (!db) {
     store.seedIfEmpty();
     store.q('INSERT INTO users(id,email,name,role,pw,created) VALUES(?,?,?,?,?,?)').run('u-customer2', 'second.shopper@example.test', 'Second Customer', 'customer', '', new Date().toISOString());
@@ -21,6 +22,9 @@ function commit(store) {
   try { localStorage.setItem(KEY, text); } catch { memory = text; }
   store.db.dirty = false;
 }
+
+/** The demo account behind ?as=, acting in whichever app and branch was last picked. */
+function acting(store, as) { return store.actingUser(store.userById(ROLE_USER[as] || ROLE_USER.customer), store.getKv('ctx:demo:' + as)); }
 
 // ---------- live sync between frames (stands in for server-sent events) ----------
 const listeners = new Set();
@@ -44,7 +48,7 @@ function handle(url, init) {
   if (path === '/api/logout' && method === 'POST') return reply(200, { ok: true });
   try {
     const store = open();
-    const user = store.userById(ROLE_USER[as] || ROLE_USER.customer);
+    const user = acting(store, as);
     if (store.isDisabled(user.id)) return reply(403, { error: 'This demo account is disabled. Reset the demo data to restore it.' });
     const body = () => JSON.parse(init.body || '{}');
     let out = reply(404, { error: 'Not found.' });
@@ -53,6 +57,10 @@ function handle(url, init) {
       const { errors } = store.applyState(user, body());
       out = reply(200, { ok: errors.length === 0, errors, state: store.stateFor(user) });
       commit(store); broadcast(tab);
+    }
+    if (method === 'POST' && path === '/api/context') out = store.setContext(user.id, 'demo:' + as, body()) ? reply(200, { ok: true }) : reply(403, { error: 'You do not have that role.' });
+    if (method === 'POST' && path.startsWith('/api/business/')) {
+      try { out = reply(200, { ok: true, ...store.businessAction(user, path.slice('/api/business/'.length), body()) }); commit(store); broadcast(''); } catch (e) { out = reply(400, { error: e.message }); }
     }
     if (method === 'POST' && path === '/api/access') { const r = body(); out = store.recordAccess(user, r.kind, r.id) ? reply(200, { ok: true }) : reply(403, { error: 'Not allowed.' }); }
     if (method === 'POST' && (path === '/api/admin/salon-accounts' || path === '/api/admin/accounts')) {
@@ -90,7 +98,7 @@ if (window.__BB_APP) {
   if ((role === 'admin') !== (window.__BB_APP === 'admin')) {
     location.replace((role === 'admin' ? 'admin.html' : 'app.html') + '?as=' + role);
   } else {
-    const store = open(), user = store.userById(ROLE_USER[role]);
+    const store = open(), user = acting(store, role);
     if (store.isDisabled(user.id)) {
       addEventListener('DOMContentLoaded', () => { document.body.textContent = 'This demo account is disabled. '; const b = document.createElement('button'); b.textContent = 'Reset demo data'; b.onclick = () => { window.BB.reset(); location.reload(); }; document.body.append(b); });
     }

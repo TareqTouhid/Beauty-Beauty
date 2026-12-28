@@ -48,3 +48,12 @@ export const ADMIN_ROLES = {
   support: ['cases', 'reviews', 'accounts'],
   finance: ['money'],
 };
+
+/** What each role inside a business may do. The server enforces this; the app only hides what would be refused. */
+export const MEMBER_ROLES = {
+  owner: ['bookings', 'money', 'catalogue', 'clients', 'team'],
+  manager: ['bookings', 'money', 'catalogue', 'clients'],
+  receptionist: ['bookings', 'money', 'clients'],
+  professional: ['bookings'],
+  finance: ['money'],
+};

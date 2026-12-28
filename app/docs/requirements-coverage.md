@@ -5,20 +5,20 @@ One row per requirement area. The document's scenario bullets sit under these ar
 Area IDs (CA-, SA-, AD-, AC-, EL-) follow the document's headings. BB-, AI- and EVAL- IDs are the document's own.
 
 The root GitHub Pages demo is generated from this app (`npm run build:pages`); it has no sign-in or real server. Payments are simulated and nothing here was tested against real providers.
-Last verified with `npm test` (34 tests) and the 300 AI evaluation cases. Existing rows are not each backed by a dedicated test.
+Last verified with `npm test` (41 tests) and the 300 AI evaluation cases. Existing rows are not each backed by a dedicated test.
 
 ## Summary
 
 | Section | Existing | Partial | Missing | Total |
 |---|---|---|---|---|
-| Non-negotiable product rules (priority P0) | 14 | 4 | 2 | 20 |
+| Non-negotiable product rules (priority P0) | 16 | 4 | 0 | 20 |
 | Customer app | 26 | 23 | 4 | 53 |
-| Salon app | 35 | 28 | 6 | 69 |
-| Admin dashboard | 26 | 40 | 9 | 75 |
+| Salon app | 35 | 30 | 4 | 69 |
+| Admin dashboard | 26 | 41 | 8 | 75 |
 | AI Concierge | 18 | 27 | 1 | 46 |
 | AI Evaluation Lab | 13 | 28 | 1 | 42 |
 | AI acceptance rules | 21 | 8 | 1 | 30 |
-| **All** | 153 | 158 | 24 | 335 |
+| **All** | 155 | 161 | 19 | 335 |
 
 ## Deferred
 
@@ -26,10 +26,8 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 
 | Why it is deferred | Areas |
 |---|---|
-| Needs a data model change: separate accounts, businesses and branches. Best done with the move to the Postgres schema, which is not approved yet. | BB-001 (One account, several product roles), BB-002 (Business and branch are separate), SA-A4 (Branches), AD-B6 (Branches) |
 | Needs a payment gateway. Payments are simulated by your decision. | CA-E2 (Payment method), CA-E3 (Card scenarios), CA-E4 (OTP, redirect, wallet) |
 | Needs file storage for uploaded images. | CA-C2 (Gallery), SA-A5 (Gallery) |
-| Needs individual staff sign-ins. | SA-F3 (Roles and permissions) |
 | Needs a rule for matching and merging customer records; accounts are currently unique by email only. | SA-H7 (Duplicate customers) |
 | Needs a pricing and plan decision from you. | SA-I6 (Subscription plan), AD-N (Plans and monetisation) |
 | Needs outside providers (email, SMS, calendar, webhooks, monitoring). | SA-I7 (Integrations), AD-L1 (Notification templates), AD-L2 (Delivery monitoring), AD-M1 (Providers), AD-M2 (Integration health), AD-M3 (Webhooks and background work), AD-M4 (Incidents) |
@@ -41,8 +39,8 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 
 | ID | Requirement | Status | Notes |
 |---|---|---|---|
-| BB-001 | One account, several product roles | Missing | `users.role` holds one value per account |
-| BB-002 | Business and branch are separate | Missing | Only `salons`; no business or branch entity |
+| BB-001 | One account, several product roles | Existing | One sign-in can be a customer and hold a role in one or more businesses, with a switcher; platform admin accounts stay separate on purpose (tested) |
+| BB-002 | Business and branch are separate | Existing | A business owns branches; each branch is verified, listed, staffed and booked on its own; existing salons were migrated (tested) |
 | BB-003 | Verification and listing status are separate | Existing | Separate verification and listing statuses |
 | BB-004 | Central marketplace taxonomy | Existing | Admin manages the category list used by all three apps |
 | BB-005 | Salon services map to categories | Existing | Server rejects categories outside the list |
@@ -127,7 +125,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | SA-A1 | Register a business | Partial | Admin creates the account |
 | SA-A2 | Submit for verification | Partial | Submit or resubmit for review; no document upload |
 | SA-A3 | Manage salon details | Partial | Name and description |
-| SA-A4 | Branches | Missing |  |
+| SA-A4 | Branches | Partial | Owners add branches and switch between them; each has its own hours, services and staff |
 | SA-A5 | Gallery | Missing |  |
 | SA-A6 | Contact information | Existing | Phone, email and address |
 | SA-A7 | Hours and availability | Partial | Opening hours and closed days enforced; no holidays or per-day hours |
@@ -164,7 +162,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | SA-E11 | Close appointment | Existing | Cannot close with money owing |
 | SA-F1 | Add staff | Existing |  |
 | SA-F2 | Staff profiles | Partial | Name, skills, shift |
-| SA-F3 | Roles and permissions | Missing | One salon login |
+| SA-F3 | Roles and permissions | Partial | Owner, manager, receptionist, professional and finance roles, enforced by the server (tested) |
 | SA-F4 | Assign to services | Partial | By category skill |
 | SA-F5 | Staff availability | Partial | One weekly shift; no days off or leave |
 | SA-F6 | Coordinate professionals | Existing | Planner assigns per item |
@@ -205,9 +203,9 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | AD-B1 | Registered salons | Existing | Searchable list |
 | AD-B2 | Applications | Partial | Approve only |
 | AD-B3 | Verification | Partial | Statuses and reasons; no document checklist |
-| AD-B4 | Salon listing status | Existing | Listing status with reason; affected customers told. Branch status is part of AD-B6 (Missing) |
+| AD-B4 | Salon listing status | Existing | Listing status with reason; affected customers told. Each branch has its own status (AD-B6) |
 | AD-B5 | Review profiles and catalogues | Partial | Catalogue table |
-| AD-B6 | Branches | Missing |  |
+| AD-B6 | Branches | Partial | Admin sees each business with its branches and listing status, and verifies each branch |
 | AD-B7 | Salon complaints | Partial | Complaint count per salon and linked cases |
 | AD-C1 | All bookings | Existing |  |
 | AD-C2 | Search and filter | Partial | Text search |
@@ -413,8 +411,8 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 
 | Blocker | Areas |
 |---|---|
-| Code | 93 |
-| Data model | 16 |
+| Code | 98 |
+| Data model | 14 |
 | External provider | 13 |
 | Product decision | 27 |
 | Security | 9 |
@@ -451,6 +449,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | SA-A1 | Works, with a gap | Code | T14 | Add a public business registration form that lands in the approval queue. |
 | SA-A2 | Works, with a gap | External provider | T18 | Document upload needs file storage. |
 | SA-A3 | Works, with a gap | Code | No test | Let salons edit address, contact and policy text with validation tests. |
+| SA-A4 | Works, with a gap | Code | T36 | Add owner temporary closure, branch comparison and moving staff between branches. |
 | SA-A7 | Works, with a gap | Data model | T23 | Add holidays and per-day hours. |
 | SA-B4 | Works, with a gap | Code | T28 | Add unconfirmed requests, unpaid balances and open complaints to the list. |
 | SA-B5 | Works, with a gap | Code | No test | Add date ranges, staff utilisation and repeat rate. |
@@ -461,9 +460,10 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | SA-E4 | Works, with a gap | Product decision | T17 | Agree a grace period, then enforce it on the server. |
 | SA-E5 | Works, with a gap | Code | T28 | Capture a phone number and allow "start now" walk-ins. |
 | SA-F2 | Works, with a gap | Data model | No test | Add profile fields: contact, bio, languages. |
+| SA-F3 | Works, with a gap | Code | T37, T38 | Limit professionals to their own schedule and let owners edit a role without removing the person. |
 | SA-F4 | Works, with a gap | Data model | T5 | Assign individual services to professionals, not only categories. |
 | SA-F5 | Works, with a gap | Data model | No test | Add days off and leave records. |
-| SA-F7 | Works, with a gap | Data model | No test | Needs individual staff sign-ins (SA-F3). |
+| SA-F7 | Works, with a gap | Code | No test | Show each team member their own sign-in activity and allow changing a role. |
 | SA-G3 | Works, with a gap | Data model | T33 | Add price ranges or starting-from prices. |
 | SA-G5 | Works, with a gap | Code | T21 | Add category rename and merge (with AD-H2). |
 | SA-G7 | Works, with a gap | Data model | T5 | Same change as SA-F4. |
@@ -483,6 +483,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | AD-B2 | Works, with a gap | Code | T18 | Build an application review screen with request-changes and reject. |
 | AD-B3 | Works, with a gap | External provider | T18 | Document checklist needs uploads and file storage. |
 | AD-B5 | Works, with a gap | Code | No test | Add a salon profile review page next to its catalogue. |
+| AD-B6 | Works, with a gap | Code | T39 | Add an admin branch detail view with history and actions. |
 | AD-B7 | Works, with a gap | Code | T19 | Add complaint status and trend per salon. |
 | AD-C2 | Works, with a gap | Code | No test | Add filters by status, date and salon. |
 | AD-C4 | Works, with a gap | Code | No test | Add status counts and filters on the appointments page. |
@@ -570,7 +571,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | EL-J4 | Works, with a gap | Code | T27 | Add staged rollout. |
 | EL-J5 | Works, with a gap | Code | T27 | Show what changed between releases. |
 | EL-K | Blocked | External provider | No test | Needs a deployed service with monitoring. |
-| EL-L | Works, with a gap | Data model | T25 | Add lab-specific roles (needs the multi-role decision). |
+| EL-L | Works, with a gap | Code | T25 | Add lab-specific admin roles. |
 | AI-007 | Works, with a gap | Code | No test | State in every availability answer that nothing is reserved. |
 | AI-016 | Works, with a gap | Code | No test | Label estimates separately from live status. |
 | AI-018 | Blocked | Product decision | No test | Decide whether to store conversations and for how long. |
@@ -610,3 +611,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 - T32: commission owed stays at the rate agreed when the booking was made
 - T33: catalogue edits keep before and after values; unchanged saves add nothing
 - T34: opening a personal record is logged, and only for people who can see it
+- T36: an owner adds a branch and switches to it; other branches stay separate
+- T37: one account is both customer and staff, and each role can only do its own work
+- T38: a finance member handles payments but cannot change the schedule
+- T39: a new salon account for an existing customer keeps one login
