@@ -129,7 +129,7 @@ export class Store {
   /** Append-only record of privileged actions. Nothing in the API can edit or delete it. */
   audit(user, action, target, detail = '') {
     const id = rid('A-', 10);
-    this.put('audit', id, { id, at: new Date().toISOString(), actor: user.name, role: user.role, action, target, detail: clip(detail, 300) }, null, user.id);
+    this.put('audit', id, { id, at: new Date().toISOString(), actor: user.name, role: user.role, action, target, detail: clip(detail, 300) }, user.salon || null, user.id);
   }
 
   // ---------- users / sessions ----------
@@ -229,7 +229,7 @@ export class Store {
       adminRole: role === 'admin' ? this.adminRole(user.id) : '',
       concierge: this.concierge(),
       ...(role === 'admin' ? { evalCases: this.getKv('evalCases', []), evalReviews: this.getKv('evalReviews', {}), releases: this.getKv('releases', []), feedbackLog: this.getKv('feedback', []) } : {}),
-      refunds, payouts, priceHistory, balances, categories: this.categories(), audit: role === 'admin' ? D('audit').slice(0, 200).map((a) => this.strip(a)) : [],
+      refunds, payouts, priceHistory, balances, categories: this.categories(), audit: role === 'customer' ? [] : D('audit').filter((a) => role === 'admin' || a.__salon === user.salon).slice(0, 200).map((a) => this.strip(a)),
       salons: role === 'customer' ? salons.filter((s) => s.approved) : salons,
       services, staff, bookings, coupons, issues, reviews, ledger, waitlist, notifs, favorites,
       profile: { name: user.name, email: user.email, phone: user.phone || '', prefs: this.prefs(user.id) },
@@ -282,6 +282,7 @@ export class Store {
           };
           if (isCust && raw.deposit !== undefined) nb.deposit = isNum(raw.deposit) && raw.deposit >= 0 && raw.deposit <= nb.total ? raw.deposit : nb.total;
           nb.policy = currentPolicy;
+          if (isCust && clip(raw.guest, 60).trim()) nb.guest = clip(raw.guest, 60).trim();
           if (raw.coupon) nb.coupon = clip(raw.coupon, 20).toUpperCase();
           if (isCust && this.getKv(`client:${nb.salon}:${clientKey(nb.salon, user.id)}`, {}).blocked) { err('This salon is not taking online bookings from this account. Contact the salon.'); continue; }
           const bad = validateBooking(nb, { today: TODAY, services, staff, salons, bookings: allForSalon(), coupons });
@@ -313,6 +314,14 @@ export class Store {
             notifyUser(user.id, `Payment for ${cur.id} was declined again (simulated). Your time is still held.`);
           }
         } else if (role === 'customer' && __owner === user.id) {
+          if (raw.payBalance && ['Confirmed', 'Checked in', 'In service'].includes(cur.status)) {
+            const due = Math.round((cur.total - (cur.status === 'Confirmed' ? cur.deposit ?? cur.total : collected(cur.id, this.all('ledger')))) * 100) / 100;
+            if (due > 0) {
+              if (cur.status === 'Confirmed') { ledger(cur, 'Authorization (demo)', due); next = logged({ ...next, deposit: cur.total, payment: 'Authorized' }, role, 'Balance paid', `${due}`); }
+              else { ledger(cur, 'Capture balance (demo)', due); next = logged({ ...next, payment: 'Captured' }, role, 'Balance paid', `${due}`); }
+              changed = true;
+            }
+          }
           if (raw.status === 'Cancelled' && ['Confirmed', 'Requested'].includes(cur.status)) {
             // Free while the salon has not confirmed, or after the salon moved the appointment.
             const fee = cur.status === 'Requested' || cur.salonMoved ? 0 : cancellationFee(cur, cur.policy || currentPolicy, TODAY);
@@ -372,7 +381,10 @@ export class Store {
             notifyUser(__owner, `${cur.id}: ${next.delay ? `expected delay of ${next.delay} min` : 'back on schedule'}.`);
           }
         }
-        if (changed) this.put('bookings', cur.id, next, cur.salon, __owner);
+        if (changed) {
+          this.put('bookings', cur.id, next, cur.salon, __owner);
+          if (role === 'seller') this.audit(user, 'Appointment ' + next.history.at(-1).type.toLowerCase(), cur.id, next.history.at(-1).detail);
+        }
       }
       const ownsBooking = (id) => { const b = current.get(id); return !!b && (role === 'admin' || (role === 'customer' && b.__owner === user.id) || (role === 'seller' && b.salon === ownSalon)); };
 
@@ -385,8 +397,10 @@ export class Store {
         if (old && old.salon !== s.salon) continue;
         if (!ok) { err('Invalid service details.'); continue; }
         const n = { id: s.id, salon: s.salon, name: clip(s.name, 80), category: clip(s.category, 30), duration: Math.round(s.duration), price: s.price, photo: clip(s.photo || old?.photo || 'beauty', 20), active: !!s.active, resource: clip(s.resource || s.category, 30) };
+        const about = clip(s.description ?? old?.description, 300).trim(); if (about) n.description = about;
         if (old && JSON.stringify(this.strip(old)) === JSON.stringify(n)) continue;
         this.put('services', n.id, n, n.salon);
+        if (role === 'seller') this.audit(user, 'Service changed', n.id, `${n.name}: ${n.price} SAR`);
         if (old && old.price !== n.price) { const id = rid('PH-', 8); this.put('pricehistory', id, { id, salon: n.salon, service: n.name, old: old.price, new: n.price, date: TODAY }, n.salon); }
         if (role === 'admin') this.audit(user, 'Service changed', n.id, `${n.name}: ${n.price} SAR, ${n.active ? 'active' : 'archived'}`);
       }
@@ -438,6 +452,8 @@ export class Store {
           for (const [k, max] of [['phone', 30], ['email', 120], ['address', 200], ['policyText', 1000]]) if (typeof s[k] === 'string') next[k] = clip(s[k], max).trim();
           if (['instant', 'request'].includes(s.confirmMode)) next.confirmMode = s.confirmMode;
           if (minOK(s.openTime) && minOK(s.closeTime) && s.openTime < s.closeTime) Object.assign(next, { openTime: s.openTime, closeTime: s.closeTime });
+          if ([15, 30, 60].includes(s.slotStep)) next.slotStep = s.slotStep;
+          if (s.verification === 'Submitted' && ['Draft', 'More info required', 'Rejected'].includes(before.verification)) { next.verification = 'Submitted'; this.audit(user, 'Submitted for verification', old.id); }
           if (Array.isArray(s.closedDays)) next.closedDays = [...new Set(s.closedDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].slice(0, 6);
         }
         else continue;
@@ -489,6 +505,11 @@ export class Store {
       }
       for (const w of list('waitlist')) {
         const ex = this.all('waitlist').find((x) => x.id === w?.id);
+        if (!ex && role === 'customer' && /^W-[A-Z0-9]{3,12}$/.test(String(w?.id))) {
+          const svc = services.get(w.service);
+          if (svc?.active && /^\d{4}-\d{2}-\d{2}$/.test(w.date) && w.date >= TODAY) { this.put('waitlist', w.id, { id: w.id, customer: user.name, service: svc.id, date: w.date, status: 'Waiting' }, svc.salon, user.id); notifySalon(svc.salon, `${user.name} joined the waitlist for ${svc.name} on ${w.date}.`); }
+          continue;
+        }
         if (ex && ((role === 'seller' && ex.__salon === ownSalon)) && ['Waiting', 'Booked', 'Cancelled'].includes(w.status)) this.put('waitlist', ex.id, { ...this.strip(ex), status: w.status }, ex.__salon);
       }
       // --- refunds: their own record and lifecycle, separate from booking status and payouts ---
@@ -616,13 +637,18 @@ export class Store {
           this.audit(user, 'Concierge ' + (inc.conciergeEnabled ? 'enabled' : 'disabled'), 'concierge');
         }
       }
+      const msg = inc.message;
+      if (role === 'seller' && msg && clip(msg.text, 300).trim()) {
+        const to = [...current.values()].find((x) => x.salon === ownSalon && x.__owner && clientKey(ownSalon, x.__owner) === msg.key);
+        if (to) { notifyUser(to.__owner, `${salons.get(ownSalon).name}: ${clip(msg.text, 300).trim()}`); this.audit(user, 'Message sent', msg.key); }
+      }
       if (role === 'seller' && Array.isArray(inc.clients)) {
         const mine = new Map(this.clients(ownSalon, this.all('bookings')).map((c) => [c.key, c]));
         for (const c of inc.clients.slice(0, 500)) {
           const old = mine.get(c?.key);
           if (!old) continue;
           const n = { note: clip(c.note, 1000), tags: clip(c.tags, 200), blocked: !!c.blocked };
-          if (n.note !== (old.note || '') || n.tags !== (old.tags || '') || n.blocked !== !!old.blocked) this.setKv(`client:${ownSalon}:${c.key}`, n);
+          if (n.note !== (old.note || '') || n.tags !== (old.tags || '') || n.blocked !== !!old.blocked) { this.setKv(`client:${ownSalon}:${c.key}`, n); this.audit(user, n.blocked !== !!old.blocked ? (n.blocked ? 'Customer blocked' : 'Customer unblocked') : 'Customer notes changed', c.key); }
         }
       }
       if (role === 'admin') {
