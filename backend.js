@@ -64,6 +64,7 @@ const SQL = {
   "SELECT id,name,email,created FROM users WHERE role='customer'": (t) => userRows(t).filter((u) => u.role === 'customer'),
   "SELECT id,salon FROM users WHERE role='seller'": (t) => userRows(t).filter((u) => u.role === 'seller'),
   "SELECT id FROM users WHERE role='customer'": (t) => userRows(t).filter((u) => u.role === 'customer'),
+  'SELECT email, phone FROM users WHERE id=?': (t, id) => (t.users[id] ? [t.users[id]] : []),
   'SELECT * FROM users WHERE email=?': (t, email) => userRows(t).filter((u) => u.email === email),
   'SELECT * FROM users WHERE id=?': (t, id) => (Object.hasOwn(t.users, id) ? [t.users[id]] : []),
   'UPDATE users SET name=?,email=?,phone=? WHERE id=?': (t, name, email, phone, id) => { Object.assign(t.users[id], { name, email, phone }); },
@@ -114,7 +115,7 @@ const weekday = (date) => new Date(date + 'T00:00:00Z').getUTCDay();
 function staffIssue(st, svc, date, item) {
   if (!st || !st.active) return 'The selected professional is unavailable.';
   // Services assigned one by one win over the broader category skills.
-  if (!(st.services?.length ? st.services.includes(item.service) : st.skills.includes(svc.category))) return 'The professional does not offer this service.';
+  if (!(st.services?.length ? st.services.includes(item.service) : (svc.needs || [svc.category]).every((c) => st.skills.includes(c)))) return 'The professional does not offer this service.';
   if (st.daysOff?.includes(weekday(date))) return 'The professional does not work on this day.';
   if (st.leave?.some((l) => date >= l.from && date <= l.to)) return 'The professional is away on this day.';
   if (item.start < st.start || item.end > st.end) return 'Outside the professional\'s working hours.';
@@ -258,6 +259,44 @@ function planSlot(ctx, { salon, services: ids, date, start, staff: pref = 'any',
   }
   const total = moving ? moving.total : items.reduce((n, i) => n + i.price, 0);
   return { start, end: items.at(-1).end, items, total };
+}
+
+/** The appointment as it would be after the salon changes its services or professional. Same start time.
+ *  Services already on the booking keep the price agreed; new ones are charged at today's price. */
+function planChange(ctx, booking, ids, pref = 'any') {
+  const { services, staff, buffer = BUFFER_MIN } = ctx;
+  if (!Array.isArray(ids) || !ids.length || ids.length > 8) return { error: 'Choose between 1 and 8 services.' };
+  // Add-ons are checked against the whole list at the end; services already booked may since have been archived.
+  const lenient = new Map([...services].map(([k, v]) => [k, { ...v, addonFor: undefined, active: v.active || booking.items.some((i) => i.service === k) }]));
+  const unused = [...booking.items];
+  const items = [];
+  let time = booking.start, error = 'This time is no longer available.';
+  for (const id of ids) {
+    const svc = services.get(id);
+    if (!svc || svc.salon !== booking.salon) return { error: 'A selected service is unavailable.' };
+    const at = unused.findIndex((i) => i.service === id);
+    const was = at < 0 ? null : unused.splice(at, 1)[0];
+    // Keep the same professional where possible.
+    const team = [...staff.values()].filter((a) => a.salon === booking.salon && (pref === 'any' || a.id === pref))
+      .sort((a, b) => (b.id === was?.staff) - (a.id === was?.staff));
+    let placed = null;
+    for (const a of team) {
+      const item = { service: id, name: svc.name, staff: a.id, start: time, end: time + svc.duration, price: was?.price ?? svc.price, resource: svc.resource };
+      const trial = [...items, item];
+      const total = trial.reduce((n, i) => n + i.price, 0);
+      const bad = validateBooking({ ...booking, items: trial, end: item.end, total }, { ...ctx, services: lenient, existing: { items: trial, total } });
+      if (!bad) { placed = item; break; }
+      error = bad;
+    }
+    if (!placed) return { error };
+    items.push(placed);
+    time = placed.end + buffer;
+  }
+  for (const i of items) {
+    const needs = services.get(i.service).addonFor;
+    if (needs && !items.some((o) => o.service === needs || services.get(o.service).variantOf === needs)) return { error: 'An add-on needs its main service in the same booking.' };
+  }
+  return { items, end: items.at(-1).end, sum: items.reduce((n, i) => n + i.price, 0) };
 }
 
 /** Every start time that can be booked on that day. Listing a time does not reserve it. */
@@ -495,8 +534,14 @@ class Store {
     if (kind === 'client') { const { note = '', noteHistory = [] } = this.getKv(`client:${user.salon}:${id}`, {}); return { note, noteHistory }; }
     if (kind === 'account') return { email: this.accounts([]).find((a) => a.id === id).email };
     if (kind === 'case') return { detail: this.all('issues').find((i) => i.id === id).detail || '' };
-    const { note, guest } = this.all('bookings').find((b) => b.id === id);
-    return { note: note || '', guest: guest || '' };
+    const { note, guest, __owner } = this.all('bookings').find((b) => b.id === id);
+    const record = { note: note || '', guest: guest || '' };
+    // Contact details go only to salon staff who run the booking.
+    if (user.role === 'seller' && __owner && MEMBER_ROLES[user.memberRole || 'owner'].includes('bookings')) {
+      const u = this.q('SELECT email, phone FROM users WHERE id=?').get(__owner);
+      record.contact = [u?.phone, u?.email].filter(Boolean).join(' · ');
+    }
+    return record;
   }
   /** Records that a salon or admin user opened a record with personal data. False when they cannot see it. */
   recordAccess(user, kind, id) {
@@ -927,6 +972,27 @@ class Store {
               if (online) ledger(cur, 'Release (demo)', cur.deposit ?? cur.total);
               notifyUser(__owner, `${cur.id} was cancelled by the salon: ${reason}. Nothing is charged.`);
             }
+          } else if (raw.change && cur.status === 'Confirmed') {
+            const why = clip(raw.change.reason, 300).trim();
+            const plan = planChange({ today: TODAY, services, staff, salons, bookings: allForSalon(), coupons, buffer: settings.bufferMin, maxDays: settings.maxDays }, cur, raw.change.services, raw.change.staff || 'any');
+            if (!why) err('Give a reason for changing the appointment.');
+            else if (cur.date < TODAY) err('A past appointment cannot be changed.');
+            else if (plan.error) err(plan.error);
+            else {
+              // A discount agreed at booking applies to the new list too.
+              const was = cur.items.reduce((n, i) => n + i.price, 0);
+              const total = round2(plan.sum * (was ? cur.total / was : 1));
+              const names = (items) => items.map((i) => i.name).join(' + ');
+              const changedTo = { ...cur, items: plan.items, end: plan.end, total, salonMoved: true };
+              if (online) {
+                // Never more than the customer authorised: anything extra is collected at the salon.
+                const authorised = cur.deposit ?? cur.total;
+                changedTo.deposit = Math.min(authorised, total);
+                if (authorised > total) ledger(cur, 'Release (demo)', round2(authorised - total));
+              }
+              next = logged(changedTo, role, 'Appointment changed', `${names(cur.items)} (${cur.total} SAR) to ${names(plan.items)} (${total} SAR): ${why}`); changed = true;
+              notifyUser(__owner, `${cur.id} was changed by the salon: ${names(plan.items)}, ${total} SAR. ${why}. You can cancel free of charge.`);
+            }
           } else if (cur.status === 'Confirmed' && (!raw.status || raw.status === 'Confirmed') && ((raw.date && raw.date !== cur.date) || (isNum(raw.start) && raw.start !== cur.start))) {
             const shift = raw.start - cur.start;
             const cand = { ...cur, date: raw.date, start: raw.start, end: cur.end + shift, delay: 0, items: cur.items.map((i) => ({ ...i, start: i.start + shift, end: i.end + shift })) };
@@ -1004,6 +1070,13 @@ class Store {
           const nested = !main || main.id === n.id || main.salon !== n.salon || main.variantOf || main.addonFor || [...services.values()].some((x) => x.variantOf === n.id || x.addonFor === n.id);
           if (nested) { err('A variant or add-on must belong to one of your main services.'); continue; }
           n[link] = main.id; n.category = main.category; n.resource = main.resource;
+        }
+        // A package is a service of its own that names what it contains; its professional needs every skill involved.
+        const inside = [...new Set(Array.isArray(s.includes) ? s.includes : old?.includes || [])];
+        if (inside.length) {
+          const parts = inside.map((id) => services.get(id));
+          if (link || parts.length < 2 || parts.some((p) => !p || p.salon !== n.salon || p.id === n.id || p.includes || p.addonFor)) { err('A package holds at least two of your own services.'); continue; }
+          n.includes = inside; n.needs = [...new Set(parts.map((p) => p.category))];
         }
         if (old && JSON.stringify(this.strip(old)) === JSON.stringify(n)) continue;
         this.put('services', n.id, n, n.salon);

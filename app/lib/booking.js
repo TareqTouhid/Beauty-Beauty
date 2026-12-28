@@ -17,7 +17,7 @@ const weekday = (date) => new Date(date + 'T00:00:00Z').getUTCDay();
 export function staffIssue(st, svc, date, item) {
   if (!st || !st.active) return 'The selected professional is unavailable.';
   // Services assigned one by one win over the broader category skills.
-  if (!(st.services?.length ? st.services.includes(item.service) : st.skills.includes(svc.category))) return 'The professional does not offer this service.';
+  if (!(st.services?.length ? st.services.includes(item.service) : (svc.needs || [svc.category]).every((c) => st.skills.includes(c)))) return 'The professional does not offer this service.';
   if (st.daysOff?.includes(weekday(date))) return 'The professional does not work on this day.';
   if (st.leave?.some((l) => date >= l.from && date <= l.to)) return 'The professional is away on this day.';
   if (item.start < st.start || item.end > st.end) return 'Outside the professional\'s working hours.';
@@ -161,6 +161,44 @@ export function planSlot(ctx, { salon, services: ids, date, start, staff: pref =
   }
   const total = moving ? moving.total : items.reduce((n, i) => n + i.price, 0);
   return { start, end: items.at(-1).end, items, total };
+}
+
+/** The appointment as it would be after the salon changes its services or professional. Same start time.
+ *  Services already on the booking keep the price agreed; new ones are charged at today's price. */
+export function planChange(ctx, booking, ids, pref = 'any') {
+  const { services, staff, buffer = BUFFER_MIN } = ctx;
+  if (!Array.isArray(ids) || !ids.length || ids.length > 8) return { error: 'Choose between 1 and 8 services.' };
+  // Add-ons are checked against the whole list at the end; services already booked may since have been archived.
+  const lenient = new Map([...services].map(([k, v]) => [k, { ...v, addonFor: undefined, active: v.active || booking.items.some((i) => i.service === k) }]));
+  const unused = [...booking.items];
+  const items = [];
+  let time = booking.start, error = 'This time is no longer available.';
+  for (const id of ids) {
+    const svc = services.get(id);
+    if (!svc || svc.salon !== booking.salon) return { error: 'A selected service is unavailable.' };
+    const at = unused.findIndex((i) => i.service === id);
+    const was = at < 0 ? null : unused.splice(at, 1)[0];
+    // Keep the same professional where possible.
+    const team = [...staff.values()].filter((a) => a.salon === booking.salon && (pref === 'any' || a.id === pref))
+      .sort((a, b) => (b.id === was?.staff) - (a.id === was?.staff));
+    let placed = null;
+    for (const a of team) {
+      const item = { service: id, name: svc.name, staff: a.id, start: time, end: time + svc.duration, price: was?.price ?? svc.price, resource: svc.resource };
+      const trial = [...items, item];
+      const total = trial.reduce((n, i) => n + i.price, 0);
+      const bad = validateBooking({ ...booking, items: trial, end: item.end, total }, { ...ctx, services: lenient, existing: { items: trial, total } });
+      if (!bad) { placed = item; break; }
+      error = bad;
+    }
+    if (!placed) return { error };
+    items.push(placed);
+    time = placed.end + buffer;
+  }
+  for (const i of items) {
+    const needs = services.get(i.service).addonFor;
+    if (needs && !items.some((o) => o.service === needs || services.get(o.service).variantOf === needs)) return { error: 'An add-on needs its main service in the same booking.' };
+  }
+  return { items, end: items.at(-1).end, sum: items.reduce((n, i) => n + i.price, 0) };
 }
 
 /** Every start time that can be booked on that day. Listing a time does not reserve it. */
