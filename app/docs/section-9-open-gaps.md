@@ -4,13 +4,13 @@ Found while reading the code for the feature/edge-case doc. Paste into the Claud
 
 | # | Gap | What happens today | Suggested fix |
 |---|---|---|---|
-| G1 | Buffer between services in one booking | Server only checks no overlap; the 10-minute buffer is client-planner only | Enforce in validateBooking |
+| G1 | (Fixed)  Buffer between services in one booking | Server only checks no overlap; the 10-minute buffer is client-planner only | Enforce in validateBooking |
 | G2 | One appointment per category at a time | Resource = category, so several specialists can't work in parallel | Model resources per chair/station |
-| G3 | Ledger amounts client-authored | Server checks scope and max (1e6), not exact amount | Compute on server |
-| G4 | Coupon check loose | Server bounds total vs best active coupon, not the applied code | Server-side coupon lookup |
-| G5 | Coupon codes global | Keyed by code alone; two salons can overwrite; customers get all active codes | Key by salon+code, send only applicable |
+| G3 | (Fixed)  Ledger amounts client-authored | Server checks scope and max (1e6), not exact amount | Compute on server |
+| G4 | (Fixed)  Coupon check loose | Server bounds total vs best active coupon, not the applied code | Server-side coupon lookup |
+| G5 | (Fixed)  Coupon codes global | Keyed by code alone; two salons can overwrite; customers get all active codes | Key by salon+code, send only applicable |
 | G6 | Payouts and priceHistory not saved | No server handler, lost on reload | Add server storage |
-| G7 | Cancellation window not enforced | cancelHours is documented only; refund/fee computed in client | Enforce on server |
+| G7 | (Fixed)  Cancellation window not enforced | cancelHours is documented only; refund/fee computed in client | Enforce on server |
 | G8 | Suspend salon / shift changes leave old bookings | Validation only on new or rescheduled bookings | Flag or re-check affected bookings |
 | G9 | No customer waitlist join | Waitlist seeded only | Add join action |
 | G10 | Salon sees "Payment pending" booking (confirm) | Only the notification is withheld; README says salon told only on success | Decide hide vs label |

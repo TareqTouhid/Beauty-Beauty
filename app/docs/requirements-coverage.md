@@ -10,14 +10,14 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 
 | Section | Existing | Partial | Missing | Total |
 |---|---|---|---|---|
-| Non-negotiable product rules (priority P0) | 2 | 9 | 9 | 20 |
-| Customer app | 17 | 24 | 12 | 53 |
+| Non-negotiable product rules (priority P0) | 5 | 8 | 7 | 20 |
+| Customer app | 18 | 23 | 12 | 53 |
 | Salon app | 18 | 24 | 27 | 69 |
 | Admin dashboard | 5 | 21 | 49 | 75 |
 | AI Concierge | 9 | 10 | 27 | 46 |
 | AI Evaluation Lab | 10 | 14 | 18 | 42 |
 | AI acceptance rules | 14 | 5 | 11 | 30 |
-| **All** | 75 | 107 | 153 | 335 |
+| **All** | 79 | 105 | 151 | 335 |
 
 ## Non-negotiable product rules (priority P0)
 
@@ -31,15 +31,15 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | BB-006 | Availability calculated centrally | Partial | Server validates bookings; slot search runs in the browser and the 10 minute buffer is client only |
 | BB-007 | Booking and payment states independent | Partial | Separate fields, but check-in forces `Captured` |
 | BB-008 | Service-level records for multi-service bookings | Partial | Items hold time, staff and price; no per-item status |
-| BB-009 | Rescheduling is a recorded event | Missing | Booking is overwritten |
-| BB-010 | Prices and policies snapshotted | Partial | Item prices kept on reschedule; fee, cancel window and commission are read live |
+| BB-009 | Rescheduling is a recorded event | Existing | Server records each reschedule in booking history |
+| BB-010 | Prices and policies snapshotted | Existing | Item prices, coupon and cancel/fee/commission policy are stored on the booking |
 | BB-011 | Reviews tied to eligible completed visits | Existing | Server: own booking, completed, one review each |
 | BB-012 | Refunds and payouts are separate processes | Missing | No refund records; payouts are lost on reload |
-| BB-013 | Promotions record funding source | Missing | Coupons have no funder |
+| BB-013 | Promotions record funding source | Existing | Booking stores the coupon and its funder (salon; no platform coupons yet) |
 | BB-014 | Admin interventions need permission and audit | Partial | Role check only; one admin role, no audit log |
 | BB-015 | AI follows the same booking and payment rules | Existing | Concierge is read-only and hands off to the normal checkout |
 | BB-016 | Preferences never mute security messages | Missing | No notification preferences yet |
-| BB-017 | History is not silently deleted | Partial | No delete paths, but edits overwrite without history |
+| BB-017 | History is not silently deleted | Partial | Booking history is kept; catalogue edits still have none |
 | BB-018 | Support cases have their own lifecycle | Missing | Tickets are only Open or Resolved |
 | BB-019 | Regional policies and currencies configurable | Missing | SAR and one region are hard-coded |
 | BB-020 | Sensitive access limited and logged | Partial | Role-scoped state and hidden check-in code; no access log |
@@ -76,7 +76,7 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | CA-D5 | Special requests | Existing | Note to salon |
 | CA-D6 | For another person, group, waitlist | Missing | None for customers |
 | CA-D7 | Review before checkout | Partial | Summary; policy not shown |
-| CA-D8 | Coupons | Partial | Works; server only bounds the total by the best coupon |
+| CA-D8 | Coupons | Existing | Server looks up the code for that salon |
 | CA-D9 | Availability to checkout handoff | Existing | Server revalidates on confirm |
 | CA-E1 | Review appointment and payment | Existing | Summary with authorised amount |
 | CA-E2 | Payment method | Missing | Simulated result selector only (real payments not approved) |
@@ -89,7 +89,7 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | CA-E9 | Checkout interruptions | Partial | Slot is revalidated; draft is lost on reload |
 | CA-F1 | Upcoming and past list | Partial | One list, not grouped |
 | CA-F2 | Appointment details | Existing | Status, payment, timeline, code |
-| CA-F3 | Cancel | Partial | Works; no reason, and the cancel window is not enforced |
+| CA-F3 | Cancel | Partial | Window and fee enforced by the server; no cancel reason |
 | CA-F4 | Reschedule | Partial | Customer can move; no history and no salon-proposed times |
 | CA-F5 | Track progress | Existing | Live timeline and delays |
 | CA-F6 | Check in | Partial | 4-digit code; no self check-in or late handling |
@@ -209,7 +209,7 @@ The root GitHub Pages demo is a separate browser-only copy and is not covered by
 | AD-E4 | Moderate | Partial | Hide or restore, no reason |
 | AD-E5 | Appeals | Missing |  |
 | AD-E6 | Trust and safety | Missing |  |
-| AD-F1 | Ledger | Partial | Amounts are written by the browser |
+| AD-F1 | Ledger | Partial | Written by the server only |
 | AD-F2 | Payment records | Partial |  |
 | AD-F3 | Salon earnings | Existing |  |
 | AD-F4 | Commissions | Partial | One rate applied to past bookings too |
