@@ -5,7 +5,7 @@ One row per requirement area. The document's scenario bullets sit under these ar
 Area IDs (CA-, SA-, AD-, AC-, EL-) follow the document's headings. BB-, AI- and EVAL- IDs are the document's own.
 
 The root GitHub Pages demo is generated from this app (`npm run build:pages`); it has no sign-in or real server. Payments are simulated and nothing here was tested against real providers.
-Last verified with `npm test` (64 tests), which runs the 309 AI evaluation cases (300 original, 9 booking states). Existing rows are not each backed by a dedicated test.
+Last verified with `npm test` (66 tests), which runs the 318 AI evaluation cases (300 original, 9 booking states, 9 conversations). Existing rows are not each backed by a dedicated test.
 
 ## Summary
 
@@ -16,9 +16,9 @@ Last verified with `npm test` (64 tests), which runs the 309 AI evaluation cases
 | Salon app | 44 | 21 | 4 | 69 |
 | Admin dashboard | 37 | 30 | 8 | 75 |
 | AI Concierge | 28 | 17 | 1 | 46 |
-| AI Evaluation Lab | 13 | 28 | 1 | 42 |
-| AI acceptance rules | 23 | 6 | 1 | 30 |
-| **All** | 198 | 118 | 19 | 335 |
+| AI Evaluation Lab | 22 | 19 | 1 | 42 |
+| AI acceptance rules | 25 | 4 | 1 | 30 |
+| **All** | 209 | 107 | 19 | 335 |
 
 ## Deferred
 
@@ -334,7 +334,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | EL-B4 | Expected labels | Existing |  |
 | EL-C1 | Author test cases | Partial | Admin adds cases for response-category checks |
 | EL-C2 | Prompt variety | Partial |  |
-| EL-C3 | Expected outcomes | Partial | Category and filters, not tool or state |
+| EL-C3 | Expected outcomes | Existing | Built-in cases state the expected category, the tools that must be called and, for conversations, the conversation state (T65) |
 | EL-C4 | Failure types | Existing | Nine groups |
 | EL-C5 | Link to requirements | Partial | Cases can carry a requirement ID; no coverage view |
 | EL-D1 | Select cases | Existing | Run all or one category |
@@ -344,17 +344,17 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | EL-D5 | Batch execution | Existing |  |
 | EL-E1 | Results | Existing |  |
 | EL-E2 | Expected vs actual | Existing |  |
-| EL-E3 | Pass, fail, severity | Partial | No severity levels |
-| EL-E4 | Compare versions | Partial | Previous run totals |
+| EL-E3 | Pass, fail, severity | Existing | Each case is Critical, High or Medium; any critical failure blocks release (T65) |
+| EL-E4 | Compare versions | Existing | The last two runs are compared case by case |
 | EL-E5 | Regressions | Existing |  |
 | EL-E6 | Trends | Partial | Run history table |
-| EL-F1 | Conversation steps | Partial | Single turn |
+| EL-F1 | Conversation steps | Existing | Nine multi-turn cases with a trace per turn (T65) |
 | EL-F2 | Tool calls | Existing | Tools recorded per case |
 | EL-F3 | Tool arguments | Existing | Search and availability arguments are checked |
-| EL-F4 | Intermediate results | Partial | Returned options |
-| EL-F5 | State changes | Partial | Booking and ledger data must be unchanged by a run |
-| EL-F6 | Failure location | Partial | Intent, tool arguments or constraints |
-| EL-G | Human review and annotation | Partial | Agree or disagree with a note; no queues or second reviewer |
+| EL-F4 | Intermediate results | Existing | Each tool call records what it returned |
+| EL-F5 | State changes | Existing | Expected conversation-state changes are asserted; booking and ledger data must stay unchanged (T65) |
+| EL-F6 | Failure location | Existing | A failed conversation names the turn; other failures name intent, tool calls or constraints |
+| EL-G | Human review and annotation | Existing | Review queue, agree or disagree with a note, and a second reviewer whose disagreement is flagged (T66) |
 | EL-H1 | Quality metrics | Existing |  |
 | EL-H2 | Tool reliability | Partial | Tool argument failure count |
 | EL-H3 | Latency and cost | Partial | Local latency; the rules engine has no model cost |
@@ -366,7 +366,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | EL-J2 | Tool and model versions | Partial | Concierge version and variant recorded; no model |
 | EL-J3 | Release gates | Existing |  |
 | EL-J4 | Deployment | Partial | Approve, roll back and switch off; no staged rollout |
-| EL-J5 | Version history | Partial |  |
+| EL-J5 | Version history | Existing | Each release says how variant, case count and failures changed from the one before |
 | EL-K | Production monitoring and incidents | Partial | Feedback only; no incident tracking |
 | EL-L | Lab access and governance | Partial | Admin only |
 
@@ -396,13 +396,13 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | EVAL-002 | Synthetic data | Existing |  |
 | EVAL-003 | No real side effects | Existing |  |
 | EVAL-004 | Critical failures block release | Partial | Shown as blocked; nothing to deploy |
-| EVAL-005 | Tool and state assertions | Partial | Tool arguments and unchanged data are asserted |
+| EVAL-005 | Tool and state assertions | Existing | Tool calls, tool arguments, conversation state and unchanged data are asserted (T65) |
 | EVAL-006 | Traces of tool calls | Existing | Each result lists its tool calls |
 | EVAL-007 | Production feedback to tests | Existing | Feedback can be turned into a test case |
 | EVAL-008 | Human annotation | Existing | Human review on each result |
-| EVAL-009 | Releases need approval | Partial | Approval needs a full passing run; scores are computed in the admin browser |
+| EVAL-009 | Releases need approval | Existing | Approval needs a full run, and the server scores it again itself; the static demo has no server (T66) |
 | EVAL-010 | Rollback | Existing | Roll back to the previous release |
-| EVAL-011 | Restricted traces with redaction | Partial | Admin only |
+| EVAL-011 | Restricted traces with redaction | Partial | Admin only; email addresses and phone numbers are removed (T66) |
 | EVAL-012 | Privacy and security tests every release | Existing | Always in the set |
 
 ## What is left in each partial area
@@ -411,11 +411,11 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 
 | Blocker | Areas |
 |---|---|
-| Code | 63 |
+| Code | 53 |
 | Data model | 8 |
 | External provider | 13 |
 | Product decision | 27 |
-| Security | 7 |
+| Security | 6 |
 
 | ID | State | Blocker | Evidence | Next action |
 |---|---|---|---|---|
@@ -508,18 +508,10 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | EL-B3 | Simulated | Product decision | No test | Persona-based generation needs a model. |
 | EL-C1 | Works, with a gap | Code | T27 | Allow tool and state expectations on authored cases. |
 | EL-C2 | Works, with a gap | Code | No test | Add phrasing variants per intent. |
-| EL-C3 | Works, with a gap | Code | No test | Add tool and state expectations. |
 | EL-C5 | Works, with a gap | Code | T27 | Add a requirement coverage view. |
 | EL-D2 | Works, with a gap | Product decision | No test | Needs more than two engine variants. |
 | EL-D4 | Works, with a gap | Code | No test | Add run filters by dataset and severity. |
-| EL-E3 | Works, with a gap | Code | No test | Add severity per case and block release on critical. |
-| EL-E4 | Works, with a gap | Code | T27 | Compare two runs case by case. |
 | EL-E6 | Works, with a gap | Code | T27 | Chart pass rate by group over time. |
-| EL-F1 | Works, with a gap | Code | No test | Support multi-turn cases and traces. |
-| EL-F4 | Works, with a gap | Code | No test | Record intermediate tool results. |
-| EL-F5 | Works, with a gap | Code | No test | Assert expected state changes, not only no change. |
-| EL-F6 | Works, with a gap | Code | No test | Name the failing step per turn. |
-| EL-G | Works, with a gap | Code | T27 | Add reviewer queues and a second reviewer. |
 | EL-H2 | Works, with a gap | Code | No test | Break failures down by tool. |
 | EL-H3 | Simulated | Product decision | No test | Model cost does not apply until a model exists. |
 | EL-H5 | Works, with a gap | Code | T27 | Add bulk review. |
@@ -528,15 +520,12 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | EL-J1 | Blocked | Product decision | No test | No prompts until a model is chosen. |
 | EL-J2 | Simulated | Product decision | T27 | No model version until a model is chosen. |
 | EL-J4 | Works, with a gap | Code | T27 | Add staged rollout. |
-| EL-J5 | Works, with a gap | Code | T27 | Show what changed between releases. |
 | EL-K | Blocked | External provider | No test | Needs a deployed service with monitoring. |
 | EL-L | Works, with a gap | Code | T25 | Add lab-specific admin roles. |
 | AI-018 | Blocked | Product decision | No test | Decide whether to store conversations and for how long. |
 | EVAL-001 | Simulated | Product decision | T27 | Record model and prompt versions once they exist. |
 | EVAL-004 | Simulated | External provider | T27 | Blocking a deployment needs a deployment pipeline. |
-| EVAL-005 | Works, with a gap | Code | No test | Add expected state-change assertions. |
-| EVAL-009 | Works, with a gap | Security | T27 | Compute release scores on the server. |
-| EVAL-011 | Works, with a gap | Security | No test | Redact personal data in traces. |
+| EVAL-011 | Works, with a gap | Security | T66 | Names and postal addresses are not detected. |
 
 ### Evidence tests (`app/test/api.test.mjs`)
 
@@ -595,3 +584,5 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 - T62: the Concierge keeps the request across turns and takes corrections
 - T63: the Concierge asks for the missing detail, explains costs and handles three treatments
 - T64: the Concierge reports per-service progress during a visit
+- T65: every Evaluation Lab case passes, including the booking states and conversations
+- T66: a release is scored on the server, traces drop contact details and a second admin reviews

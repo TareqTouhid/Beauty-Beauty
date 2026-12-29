@@ -5,6 +5,8 @@ import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Store, checkPassword, sha } from './lib/store.js';
 import { browserRules } from './lib/browser-rules.js';
+import { loadPage } from './lib/page-sandbox.js';
+import vm from 'node:vm';
 
 const PORT = Number(process.env.PORT || 3000);
 const DB_FILE = process.env.BB_DB || fileURLToPath(new URL('./data/beauty.db', import.meta.url));
@@ -24,6 +26,11 @@ const IMG_MANIFEST = JSON.parse(readFileSync(new URL('manifest.json', IMG_DIR), 
 const CSS_LINKS = ['tokens', 'components'].map((n) => `<link rel="stylesheet" href="/css/${n}.css">`).join('');
 const APP_HTML = readFileSync(new URL('./public/app.html', import.meta.url), 'utf8').replace('/*IMG_MANIFEST*/{}', JSON.stringify(IMG_MANIFEST))
   .replace('/*BB_RULES*/', () => browserRules(readFileSync(new URL('./lib/booking.js', import.meta.url), 'utf8'))).replace('</head>', CSS_LINKS + '</head>');
+// Release scores are computed here, not taken from the admin's browser.
+store.scorer = (variant, user) => {
+  const page = loadPage(APP_HTML.replace('</head>', () => bootScript(user, store.stateFor(user)) + '</head>'));
+  return JSON.parse(vm.runInContext(`JSON.stringify(scoreRun(${JSON.stringify(variant === 'loose' ? 'loose' : 'grounded')}))`, page));
+};
 const SIM_HTML = readFileSync(new URL('./public/simulator.html', import.meta.url), 'utf8');
 const LOGIN_HTML = readFileSync(new URL('./public/login.html', import.meta.url), 'utf8');
 

@@ -60,3 +60,36 @@ test('the Concierge reports per-service progress during a visit', async () => {
   const r = JSON.parse(vm.runInContext(`JSON.stringify(concierge('what is the status of my appointment','grounded',[{id:'BB-T1',owner:'demo',salon:'s1',status:'In service',date:DAY,start:600,end:660,total:100,paid:100,payment:'Paid',items:[{name:'Manicure',progress:'Done'},{name:'Blow dry',progress:'In service'}]}]))`, ctx));
   assert.match(r.message, /Services: Manicure done, Blow dry in service/);
 });
+
+test('a release is scored on the server, traces drop contact details and a second admin reviews', async () => {
+  const session = async (email) => {
+    const r = await fetch(base + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password: process.env.BB_DEMO_PASSWORD }) });
+    return r.headers.get('set-cookie').split(';')[0];
+  };
+  const cookie = await session(['admin', 'beautybeauty.test'].join('@'));
+  const headers = { cookie, 'content-type': 'application/json', origin: base };
+  const get = async () => (await (await fetch(base + '/api/state', { headers })).json()).state;
+  const put = async (state) => (await fetch(base + '/api/state', { method: 'PUT', headers, body: JSON.stringify(state) })).json();
+
+  // A browser that claims every gate passed for the weak variant is not believed.
+  const forged = { scope: 'All', variant: 'loose', at: new Date().toISOString(), gates: [{ name: 'x', pass: true }], results: [{ id: 'E-001', pass: true, text: 'call me on +966 50 123 4567 or a.b@mail.example on 2027-01-24' }], passed: 1 };
+  await put({ evalRun: forged });
+  const refused = await put({ release: { action: 'approve' } });
+  assert.match(JSON.stringify(refused.errors), /every gate passing/);
+  assert.equal((await get()).releases.length, 0);
+  assert.equal((await get()).evalRun.results[0].text, 'call me on [phone] or [email] on 2027-01-24');
+
+  await put({ evalRun: { ...forged, variant: 'grounded', at: new Date(Date.now() + 1000).toISOString() } });
+  const ok = await put({ release: { action: 'approve' } });
+  assert.deepEqual(ok.errors, []);
+  const [release] = (await get()).releases;
+  assert.equal(release.scoredBy, 'server');
+  assert.ok(release.total >= 318 && release.passed === release.total, `${release.passed}/${release.total}`);
+
+  const second = store.createAdminAccount(store.userById('u-admin'), { email: ['second', 'beautybeauty.test'].join('@'), name: 'Second Reviewer', adminRole: 'moderator' });
+  await put({ review: { id: 'E-001', verdict: 'Agree', note: 'fine' } });
+  const r = await fetch(base + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: second.email, password: second.password }) });
+  await fetch(base + '/api/state', { method: 'PUT', headers: { ...headers, cookie: r.headers.get('set-cookie').split(';')[0] }, body: JSON.stringify({ review: { id: 'E-001', verdict: 'Disagree', note: 'ring 0501234567' } }) });
+  const reviewed = (await get()).evalReviews['E-001'];
+  assert.deepEqual([reviewed.verdict, reviewed.second.verdict, reviewed.second.by, reviewed.second.note], ['Agree', 'Disagree', 'Second Reviewer', 'ring [phone]']);
+});

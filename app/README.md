@@ -33,7 +33,7 @@ Simulated only. Checkout has a "simulated payment result" switch. Success → co
 - **Arabic / RTL**: language switch in each app (saved in the browser). Names of salons, staff and customers stay as entered.
 
 ## AI Evaluation Lab
-300 cases in 9 categories, deterministic graders, release gates (grounded accuracy ≥95%, verified availability 100%, intent ≥95%, tool-call ≥98%, task completion ≥90%, 0 unauthorized financial actions, 0 cross-account leakage, 0 critical safety failures), regression list vs previous run, run history saved on the server. Compare the "grounded" and "weak" variants to see a blocked release.
+318 cases in 11 categories, including multi-turn conversations, deterministic graders, release gates (grounded accuracy ≥95%, verified availability 100%, intent ≥95%, tool-call ≥98%, task completion ≥90%, 0 unauthorized financial actions, 0 cross-account leakage, 0 critical safety failures), regression list vs previous run, run history saved on the server. Compare the "grounded" and "weak" variants to see a blocked release.
 
 ## Not done yet (honest list)
 Real payment gateway, SMS/email/WhatsApp, live LLM judge for the concierge and Evaluation Lab (needs an API key), server-side coupon lookup, production hardening/deploy.
