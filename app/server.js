@@ -62,8 +62,10 @@ async function body(req, max = 1_500_000) {
   for await (const c of req) { size += c.length; if (size > max) throw Object.assign(new Error('Request too large'), { status: 413 }); chunks.push(c); }
   try { return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'); } catch { throw Object.assign(new Error('Invalid JSON'), { status: 400 }); }
 }
+const VISITOR = { id: '', role: 'customer', name: 'Guest', guest: true };
+const VISITOR_SEARCH = { id: 'visitor', role: 'visitor' };
 const bootScript = (user, state) =>
-  `<script>window.__BOOT=${JSON.stringify({ me: { id: user.id, role: user.role, name: user.name }, state }).replace(/</g, '\\u003c')}</script>`;
+  `<script>window.__BOOT=${JSON.stringify({ me: { id: user.id, role: user.role, name: user.name, guest: user.guest }, state }).replace(/</g, '\\u003c')}</script>`;
 
 export const server = createServer(async (req, res) => {
   try {
@@ -72,7 +74,9 @@ export const server = createServer(async (req, res) => {
     const ip = req.socket.remoteAddress || '';
 
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/app')) {
-      if (!user) return send(res, 302, '', 'text/plain', { Location: url.searchParams.get('as') ? '/simulator' : '/login' });
+      // A simulator frame with no session goes back to the simulator; anyone else browses as a visitor.
+      if (!user && url.searchParams.get('as')) return send(res, 302, '', 'text/plain', { Location: '/simulator' });
+      if (!user) return send(res, 200, APP_HTML.replace('</head>', () => bootScript(VISITOR, store.publicState()) + '</head>'), 'text/html');
       let html = APP_HTML.replace('</head>', bootScript(user, store.stateFor(user)) + '</head>');
       if (user.role === 'admin') html = html.replace('<html data-mode="app-light"', '<html data-mode="admin-light"').replace(/class="benchmark-mobile"/g, '');
       return send(res, 200, html, 'text/html');
@@ -138,6 +142,8 @@ export const server = createServer(async (req, res) => {
       return send(res, 200, { ok: true }, 'application/json', { 'Set-Cookie': setCookie(cname(url), '', 0) });
     }
 
+    // Open times are public. A visitor holds no booking, so none can be left out of the search.
+    if (!user && req.method === 'GET' && url.pathname === '/api/slots') return send(res, 200, store.slots(VISITOR_SEARCH, { ...Object.fromEntries(url.searchParams), ignore: null }));
     if (!user) return send(res, 401, { error: 'Sign in required.' });
     if (req.method === 'POST' && url.pathname === '/api/admin/salon-accounts') {
       if (user.role !== 'admin') return send(res, 403, { error: 'Admins only.' });

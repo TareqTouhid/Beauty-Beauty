@@ -48,6 +48,11 @@ function handle(url, init) {
   if (path === '/api/logout' && method === 'POST') return reply(200, { ok: true });
   try {
     const store = open();
+    if (as === 'visitor') {
+      const out = path === '/api/slots' && method === 'GET' ? reply(200, store.slots({ id: 'visitor', role: 'visitor' }, { ...Object.fromEntries(url.searchParams), ignore: null })) : reply(401, { error: 'Sign in required.' });
+      commit(store);
+      return out;
+    }
     const user = acting(store, as);
     if (store.isDisabled(user.id)) return reply(403, { error: 'This demo account is disabled. Reset the demo data to restore it.' });
     const body = () => JSON.parse(init.body || '{}');
@@ -96,9 +101,13 @@ window.BB = {
 // ---------- boot data for the app page (what the server inlines into the HTML) ----------
 if (window.__BB_APP) {
   const as = new URLSearchParams(location.search).get('as') || (window.__BB_APP === 'admin' ? 'admin' : 'customer');
-  const role = ROLE_USER[as] ? as : 'customer';
+  const role = ROLE_USER[as] || as === 'visitor' ? as : 'customer';
   if ((role === 'admin') !== (window.__BB_APP === 'admin')) {
     location.replace((role === 'admin' ? 'admin.html' : 'app.html') + '?as=' + role);
+  } else if (role === 'visitor') {
+    const store = open();
+    window.__BOOT = { me: { id: '', role: 'customer', name: 'Guest', guest: true }, state: store.publicState() };
+    commit(store);
   } else {
     const store = open(), user = acting(store, role);
     if (store.isDisabled(user.id)) {

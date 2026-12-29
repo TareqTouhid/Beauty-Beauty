@@ -11,6 +11,9 @@ const SEED = JSON.parse(readFileSync(new URL('./seed.json', import.meta.url), 'u
 export const TODAY = process.env.BB_TODAY || '2027-01-24';
 /** Zones the marketplace can show its timestamps in. Appointment times are salon wall-clock and are never converted. */
 export const TIME_ZONES = ['Asia/Riyadh', 'Asia/Dubai', 'Asia/Qatar', 'Asia/Kuwait', 'Asia/Bahrain', 'Asia/Muscat', 'Asia/Amman', 'Africa/Cairo', 'Europe/London', 'UTC'];
+const PUBLIC_SALON = ['id', 'name', 'area', 'distance', 'photo', 'rating', 'description', 'featured', 'openTime', 'closeTime', 'closedDays', 'slotStep', 'address', 'phone', 'email', 'policyText', 'confirmMode'];
+const PUBLIC_SERVICE = ['id', 'salon', 'name', 'category', 'duration', 'price', 'photo', 'active', 'resource', 'description', 'variantOf', 'addonFor', 'needs', 'includes'];
+const PUBLIC_STAFF = ['id', 'salon', 'name', 'photo', 'skills', 'services', 'start', 'end', 'breakStart', 'breakEnd', 'active', 'daysOff', 'leave', 'blocks'];
 const maskEmail = (e) => String(e).replace(/^(.).*(@.*)$/, '$1***$2');
 
 const HOLD_MS = 15 * 60 * 1000;
@@ -490,6 +493,29 @@ export class Store {
       profile: { name: user.name, email: user.email, phone: user.phone || '', prefs: this.prefs(user.id) },
       seller: user.salon || '', evalRun: role === 'admin' ? this.getKv('evalRun') : null, evalHistory: role === 'admin' ? this.getKv('evalHistory', []) : [],
       settings: this.getKv('settings', SEED.settings),
+    };
+  }
+
+  // ---------- what a visitor who is not signed in may see ----------
+  /** Listed salons, their services and team, and when they are busy. Every field is named here, so a new one stays private until added. */
+  publicState() {
+    this.expireHolds();
+    const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
+    const salons = this.all('salons').filter((s) => salonStatus(s).approved).reverse().map((s) => ({ ...pick(s, PUBLIC_SALON), approved: true }));
+    const listed = new Set(salons.map((s) => s.id));
+    const offered = (coll, keys) => this.all(coll).filter((x) => listed.has(x.salon) && x.active).reverse().map((x) => pick(x, keys));
+    const span = (list, keys) => (list || []).map((x) => pick(x, keys)); // never why someone is away
+    const staff = offered('staff', PUBLIC_STAFF).map((s) => ({ ...s, leave: span(s.leave, ['from', 'to']), blocks: span(s.blocks, ['date', 'start', 'end']) }));
+    // Taken times with nothing about who holds them or what for, so the page can work out what is open.
+    const bookings = this.all('bookings').filter((b) => listed.has(b.salon) && b.date >= TODAY && isLive(b)).map((b, i) => ({
+      id: 'busy-' + i, salon: b.salon, owner: 'other', customer: '', date: b.date, start: b.start, end: b.end, status: 'Confirmed', delay: b.delay || 0, total: 0, payment: '', code: '',
+      items: b.items.map((x) => ({ service: '', name: '', staff: x.staff, start: x.start, end: x.end, price: 0, resource: x.resource })),
+    }));
+    return {
+      salons, services: offered('services', PUBLIC_SERVICE), staff, bookings, categories: this.categories(),
+      settings: pick(this.getKv('settings', SEED.settings), ['cancelHours', 'deposit', 'bufferMin', 'maxDays', 'timeZone']),
+      profile: { name: 'Guest', email: 'guest', phone: '', prefs: {} }, concierge: { enabled: false }, workspace: { branches: [] }, adminRole: '', seller: '',
+      coupons: [], issues: [], reviews: [], ledger: [], waitlist: [], notifs: [], favorites: [], complaints: [], clients: [], refunds: [], payouts: [], priceHistory: [], accessLog: [], audit: [], balances: {}, evalRun: null, evalHistory: [],
     };
   }
 

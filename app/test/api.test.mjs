@@ -845,3 +845,39 @@ test('an admin who turns on two-step sign-in needs a code to get in', async () =
   assert.equal((await signIn()).status, 200);
   assert.equal((await call({ action: 'status' }, (await asRole('customer')).cookie)).status, 403);
 });
+
+test('a visitor gets approved salons, services and open times, and nothing personal', async () => {
+  const page = await fetch(base + '/', { redirect: 'manual' });
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get('set-cookie'), null);
+  const html = await page.text();
+  const boot = JSON.parse(html.match(/window\.__BOOT=(.*?)<\/script>/)[1]);
+  assert.deepEqual(boot.me, { id: '', role: 'customer', name: 'Guest', guest: true });
+  const S = boot.state;
+  const all = store.all('salons');
+  const approved = S.salons.map((s) => s.id);
+  assert.ok(approved.length && approved.length < all.length, 'unapproved salons are left out');
+  for (const list of [S.services, S.staff, S.bookings]) assert.ok(list.every((x) => approved.includes(x.salon)));
+  for (const key of ['coupons', 'issues', 'reviews', 'ledger', 'waitlist', 'notifs', 'favorites', 'clients', 'complaints', 'refunds', 'payouts', 'audit', 'accessLog']) assert.deepEqual(S[key], [], key);
+  assert.ok(S.bookings.length, 'taken times are still known');
+  for (const b of S.bookings) {
+    assert.match(b.id, /^busy-\d+$/);
+    assert.deepEqual([b.customer, b.code, b.total, b.payment], ['', '', 0, '']);
+    assert.ok(b.items.every((i) => !i.service && !i.name && !i.price));
+  }
+  const stored = JSON.stringify(boot);
+  for (const u of store.db.prepare('SELECT id, email, name FROM users').all()) {
+    assert.ok(!stored.includes(`"${u.id}"`) && !stored.includes(u.email), 'no account details');
+  }
+  for (const b of store.all('bookings')) assert.ok(!stored.includes(`"${b.id}"`), 'no booking references');
+});
+test('a visitor can search open times but cannot reach anything else', async () => {
+  const slots = async (salon, services) => (await fetch(`${base}/api/slots?salon=${salon}&services=${services}&date=2027-01-26`)).json();
+  assert.ok((await slots('s1', 'h1-s1')).slots.length);
+  const hidden = store.all('salons').find((s) => !store.publicState().salons.some((p) => p.id === s.id));
+  const offered = store.all('services').find((x) => x.salon === hidden.id);
+  assert.deepEqual((await slots(hidden.id, offered?.id || 'h1-s1')).slots, []);
+  for (const [method, path] of [['GET', '/api/state'], ['PUT', '/api/state'], ['GET', '/api/events'], ['POST', '/api/slots'], ['POST', '/api/concierge'], ['POST', '/api/admin/salon-accounts']]) {
+    assert.equal((await fetch(base + path, { method, headers: { 'content-type': 'application/json' } })).status, 401, `${method} ${path}`);
+  }
+});
