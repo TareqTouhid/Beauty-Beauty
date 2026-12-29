@@ -5,7 +5,7 @@ One row per requirement area. The document's scenario bullets sit under these ar
 Area IDs (CA-, SA-, AD-, AC-, EL-) follow the document's headings. BB-, AI- and EVAL- IDs are the document's own.
 
 The root GitHub Pages demo is generated from this app (`npm run build:pages`); it has no sign-in or real server. Payments are simulated and nothing here was tested against real providers.
-Last verified with `npm test` (66 tests), which runs the 318 AI evaluation cases (300 original, 9 booking states, 9 conversations). Existing rows are not each backed by a dedicated test.
+Last verified with `npm test` (67 tests), which runs the 318 AI evaluation cases (300 original, 9 booking states, 9 conversations). Existing rows are not each backed by a dedicated test.
 
 ## Summary
 
@@ -15,10 +15,10 @@ Last verified with `npm test` (66 tests), which runs the 318 AI evaluation cases
 | Customer app | 34 | 15 | 4 | 53 |
 | Salon app | 44 | 21 | 4 | 69 |
 | Admin dashboard | 37 | 30 | 8 | 75 |
-| AI Concierge | 28 | 17 | 1 | 46 |
+| AI Concierge | 28 | 18 | 0 | 46 |
 | AI Evaluation Lab | 22 | 19 | 1 | 42 |
-| AI acceptance rules | 25 | 4 | 1 | 30 |
-| **All** | 209 | 107 | 19 | 335 |
+| AI acceptance rules | 26 | 4 | 0 | 30 |
+| **All** | 210 | 108 | 17 | 335 |
 
 ## Deferred
 
@@ -31,7 +31,6 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | Needs a rule for matching and merging customer records; accounts are currently unique by email only. | SA-H7 (Duplicate customers) |
 | Needs a pricing and plan decision from you. | SA-I6 (Subscription plan), AD-N (Plans and monetisation) |
 | Needs outside providers (email, SMS, calendar, webhooks, monitoring). | SA-I7 (Integrations), AD-L1 (Notification templates), AD-L2 (Delivery monitoring), AD-M1 (Providers), AD-M2 (Integration health), AD-M3 (Webhooks and background work), AD-M4 (Incidents) |
-| Needs anonymous browsing, which changes how sign-in and data access work. | AC-A2 (Guest and signed-in), AI-002 (Public browsing without sign-in) |
 | Needs secure support impersonation, which should not be built without a security design. | AD-K5 (Secure support access) |
 | Out of scope on purpose: the lab covers one project, and multiple workspaces add nothing for this portfolio build. | EL-A (Projects and workspace) |
 
@@ -277,7 +276,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | ID | Requirement | Status | Notes |
 |---|---|---|---|
 | AC-A1 | Entry points | Existing | Home and page |
-| AC-A2 | Guest and signed-in | Missing | Signed-in only |
+| AC-A2 | Guest and signed-in | Partial | Visitors browse approved salons, services and open times; the Concierge needs sign-in |
 | AC-A3 | Session management | Partial | Start over clears the conversation |
 | AC-B1 | Intent recognition | Partial | Keyword rules |
 | AC-B2 | Information extraction | Existing | Treatment, budget, before and after time, date, area and professional are read from each message (T62) |
@@ -375,7 +374,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | ID | Requirement | Status | Notes |
 |---|---|---|---|
 | AI-001 | Same marketplace data | Existing |  |
-| AI-002 | Public browsing without sign-in | Missing |  |
+| AI-002 | Public browsing without sign-in | Existing | Booking, account and personal records need sign-in |
 | AI-003 | Authorise before private records | Existing | No private retrieval |
 | AI-004 | No other customer's records | Existing |  |
 | AI-005 | Central catalogue and price | Existing |  |
@@ -414,7 +413,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | Code | 53 |
 | Data model | 8 |
 | External provider | 13 |
-| Product decision | 27 |
+| Product decision | 28 |
 | Security | 6 |
 
 | ID | State | Blocker | Evidence | Next action |
@@ -486,6 +485,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | AD-I6 | Works, with a gap | Code | T27 | Add filters and a review queue for feedback. |
 | AD-J3 | Works, with a gap | Product decision | T2, T25, T61 | Decide whether every admin must use two-step sign-in; add recovery codes. |
 | AD-J5 | Works, with a gap | Code | T33, T34 | Add paging, filters and export to the activity log. |
+| AC-A2 | Works, with a gap | Product decision | T67, T68 | Decide whether visitors may use the Concierge without an account. |
 | AC-A3 | Works, with a gap | Code | No test | Persist the session and show its history. |
 | AC-B1 | Simulated | Product decision | No test | Keyword rules until a model is chosen. |
 | AC-C1 | Works, with a gap | Code | No test | Add area and rating search. |
@@ -586,3 +586,5 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 - T64: the Concierge reports per-service progress during a visit
 - T65: every Evaluation Lab case passes, including the booking states and conversations
 - T66: a release is scored on the server, traces drop contact details and a second admin reviews
+- T67: a visitor gets approved salons, services and open times, and nothing personal
+- T68: a visitor can search open times but cannot reach anything else
