@@ -141,3 +141,15 @@ b, strong { font-weight: var(--bb-w-semibold); font-variant-numeric: var(--bb-ta
 .topbar .preview-label { color: var(--bb-neutral-0); }
 .topbar .preview-label span { color: var(--bb-purple-200); }
 .side .logo em { color: var(--text-secondary); }
+
+/* A held or requested booking must not wear the confirmed dot */
+.appt[data-status="Payment pending"] .appt-status::before,
+.appt[data-status="Requested"] .appt-status::before { background: var(--bb-cal-status-pending); }
+.appt[data-status="No-show"] .appt-status::before { background: var(--bb-cal-status-cancelled); }
+
+/* Salon top bar: the salon name stays on one line beside the branch switcher */
+.topbar > .row:first-child { min-width: 0; flex: 1 1 auto; }
+.topbar .greet { min-width: 0; }
+.topbar .greet b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar .top-tools { flex: 0 0 auto; }
+.topbar .top-tools .ctx { width: 68px; }
