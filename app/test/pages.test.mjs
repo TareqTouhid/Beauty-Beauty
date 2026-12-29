@@ -43,7 +43,7 @@ test('the demo backend answers like the server, without one', async () => {
   assert.ok(tried.state.bookings.every((b) => b.total !== 1));
   // A visitor may search open times and nothing else.
   assert.equal((await window.fetch('http://demo.test/api/state?as=visitor')).status, 401);
-  assert.equal((await window.fetch('http://demo.test/api/slots?as=visitor&salon=s1&services=h1-s1&date=2027-01-26')).status, 200);
+  assert.equal((await window.fetch('http://demo.test/api/slots?as=visitor&salon=s1&services=h1-s1&date=' + new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10))).status, 200);
   const admin = (await call('admin')).state;
   const changed = await call('admin', { ...admin, settings: { ...admin.settings, commission: 9 } });
   assert.equal(changed.state.settings.commission, 9);

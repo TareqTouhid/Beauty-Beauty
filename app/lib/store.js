@@ -8,7 +8,12 @@ import { validateBooking, listSlots, isLive, cancellationFee, SELLER_TRANSITIONS
 import { DEFAULT_CATEGORIES, VERIFICATION, LISTING, salonStatus, caseStatus, canMoveCase, REFUND_NEXT, PAYOUT_NEXT, collected, salonBalance, ADMIN_ROLES, MEMBER_ROLES } from './governance.js';
 
 const SEED = JSON.parse(readFileSync(new URL('./seed.json', import.meta.url), 'utf8'));
-export const TODAY = process.env.BB_TODAY || '2027-01-24';
+/** The date where the marketplace is. BB_TODAY pins it for tests and screenshots. */
+const realToday = () => process.env.BB_TODAY || new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date());
+export let TODAY = realToday();
+/** The seed file is written around this day; seeding moves its dates to today. */
+const SEED_DAY = '2027-01-24';
+const fromSeedDay = (date) => new Date(Date.parse(date) + Date.parse(TODAY) - Date.parse(SEED_DAY)).toISOString().slice(0, 10);
 /** Zones the marketplace can show its timestamps in. Appointment times are salon wall-clock and are never converted. */
 export const TIME_ZONES = ['Asia/Riyadh', 'Asia/Dubai', 'Asia/Qatar', 'Asia/Kuwait', 'Asia/Bahrain', 'Asia/Muscat', 'Asia/Amman', 'Africa/Cairo', 'Europe/London', 'UTC'];
 const PUBLIC_SALON = ['id', 'name', 'area', 'distance', 'photo', 'rating', 'description', 'featured', 'openTime', 'closeTime', 'closedDays', 'slotStep', 'address', 'phone', 'email', 'policyText', 'confirmMode'];
@@ -100,7 +105,7 @@ export class Store {
     SEED.services.forEach((o) => put('services', o, o.salon));
     SEED.staff.forEach((o) => put('staff', o, o.salon));
     SEED.bookings.forEach((o) => {
-      o = { ...o };
+      o = { ...o, date: fromSeedDay(o.date) };
       const owner = o.owner === 'demo' ? 'u-customer' : null;
       delete o.owner;
       // Every booking carries the terms it was made under, so later policy changes do not rewrite history.
@@ -109,8 +114,8 @@ export class Store {
     });
     SEED.coupons.forEach((o) => this.put('coupons', `${o.salon}:${o.code}`, o, o.salon));
     SEED.issues.forEach((o) => put('issues', { ...o, owner: undefined }, null, o.owner === 'demo' ? 'u-customer' : o.owner));
-    SEED.ledger.forEach((o) => put('ledger', o, null, null));
-    SEED.waitlist.forEach((o) => put('waitlist', o, o.service.split('-')[1] ?? null));
+    SEED.ledger.forEach((o) => put('ledger', { ...o, date: fromSeedDay(o.date) }, null, null));
+    SEED.waitlist.forEach((o) => put('waitlist', { ...o, date: fromSeedDay(o.date) }, o.service.split('-')[1] ?? null));
     SEED.notifs.forEach((n, i) => this.put('notifs', rid('N'), { role: n.role, text: n.text, read: false, user: 'u-customer' }, null, null, Date.now() + i));
     SEED.favorites.forEach((f) => this.q('INSERT OR IGNORE INTO favorites VALUES(?,?)').run('u-customer', f));
     this.setKv('settings', SEED.settings);
@@ -395,6 +400,7 @@ export class Store {
 
   /** Bookable start times, computed here so that search and enforcement cannot disagree. Nothing is reserved. */
   slots(user, { salon, services, date, staff = 'any', ignore = null }) {
+    TODAY = realToday();
     this.expireHolds();
     const none = { slots: [], reserved: false, asOf: new Date().toISOString() };
     if (user.role === 'seller' && salon !== user.salon) return none;
@@ -430,6 +436,7 @@ export class Store {
 
   // ---------- projection: server data -> the shape the UI expects ----------
   stateFor(user) {
+    TODAY = realToday();
     this.expireHolds();
     const role = user.role, me = user.id;
     const D = (c) => this.all(c);
@@ -499,6 +506,7 @@ export class Store {
   // ---------- what a visitor who is not signed in may see ----------
   /** Listed salons, their services and team, and when they are busy. Every field is named here, so a new one stays private until added. */
   publicState() {
+    TODAY = realToday();
     this.expireHolds();
     const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
     const salons = this.all('salons').filter((s) => salonStatus(s).approved).reverse().map((s) => ({ ...pick(s, PUBLIC_SALON), approved: true }));
@@ -522,6 +530,7 @@ export class Store {
   // ---------- applying a client state, with per-role authorization ----------
   /** Applies the client's proposed state. Always returns { errors } and never throws on bad input. */
   applyState(user, inc) {
+    TODAY = realToday();
     const errors = [];
     const role = user.role;
     const perms = role === 'admin' ? ADMIN_ROLES[this.adminRole(user.id)] || [] : [];

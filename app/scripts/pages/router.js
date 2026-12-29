@@ -7,10 +7,13 @@ function open() {
   try { raw = localStorage.getItem(KEY); } catch { raw = memory; }
   try { db = raw && JSON.parse(raw); } catch { db = null; }
   TABLES = db || emptyTables();
-  const store = new Store(':memory:');
+  let store = new Store(':memory:');
+  // Demo bookings are dated around "today", so data saved on an earlier day starts over.
+  if (db && store.getKv('demoDay') !== TODAY) { db = null; TABLES = emptyTables(); store = new Store(':memory:'); }
   if (db) { store.migrate(); commit(store); }
   if (!db) {
     store.seedIfEmpty();
+    store.setKv('demoDay', TODAY);
     store.q('INSERT INTO users(id,email,name,role,pw,created) VALUES(?,?,?,?,?,?)').run('u-customer2', 'second.shopper@example.test', 'Second Customer', 'customer', '', new Date().toISOString());
     commit(store);
   }
@@ -107,14 +110,14 @@ if (window.__BB_APP) {
     location.replace((role === 'admin' ? 'admin.html' : 'app.html') + '?as=' + role);
   } else if (role === 'visitor') {
     const store = open();
-    window.__BOOT = { me: { id: '', role: 'customer', name: 'Guest', guest: true }, state: store.publicState() };
+    window.__BOOT = { me: { id: '', role: 'customer', name: 'Guest', guest: true }, today: TODAY, state: store.publicState() };
     commit(store);
   } else {
     const store = open(), user = acting(store, role);
     if (store.isDisabled(user.id)) {
       addEventListener('DOMContentLoaded', () => { document.body.textContent = 'This demo account is disabled. '; const b = document.createElement('button'); b.textContent = 'Reset demo data'; b.onclick = () => { window.BB.reset(); location.reload(); }; document.body.append(b); });
     }
-    window.__BOOT = { me: { id: user.id, role: user.role, name: user.name }, state: store.stateFor(user) };
+    window.__BOOT = { me: { id: user.id, role: user.role, name: user.name }, today: TODAY, state: store.stateFor(user) };
     commit(store);
   }
 }
