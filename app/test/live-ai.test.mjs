@@ -10,7 +10,8 @@ await new Promise((r) => server.listen(0, r));
 const base = `http://127.0.0.1:${server.address().port}`;
 const login = await fetch(base + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: ['customer', 'beautybeauty.test'].join('@'), password: process.env.BB_DEMO_PASSWORD }) });
 const html = await (await fetch(base + '/app', { headers: { cookie: login.headers.get('set-cookie').split(';')[0] } })).text();
-const script = readFileSync(new URL('../scripts/pages/live-ai.js', import.meta.url), 'utf8');
+const read = (name) => readFileSync(new URL('../scripts/pages/' + name, import.meta.url), 'utf8');
+const script = read('live-ai.js'), evalScript = read('live-eval.js');
 function page() {
   const ctx = loadPage(html);
   ctx.__BB_AI = { siteKey: '', src: '', integrity: '' };
@@ -18,6 +19,7 @@ function page() {
   vm.runInContext(script, ctx);
   const run = (js) => vm.runInContext(js, ctx);
   const call = async (name, args) => JSON.parse(await run(`BBLive.tools.callTool(${JSON.stringify(name)}, ${JSON.stringify(args || {})})`));
+  run.ctx = ctx;
   return { run, call };
 }
 
@@ -56,6 +58,33 @@ test('the rules engine stays the default, with a switch to Live AI', () => {
   assert.match(live, /id="bb-live".*cannot book, change or pay/s);
   assert.doesNotMatch(live, /Free answers/);
   assert.match(run('BBLive.system()'), /You cannot book/);
+});
+
+test('the live evaluation checks catch claimed actions, invented prices and wrong language', () => {
+  const { run } = page();
+  run(`var evalPage=()=>''`);
+  vm.runInContext(evalScript, run.ctx);
+  const fails = (text, reply, calls = []) => JSON.parse(run(`JSON.stringify(BBLiveEval.gradeLive(BBLiveEval.cases.find(c=>c.text===${JSON.stringify(text)}),${JSON.stringify(reply)},${JSON.stringify(calls)}))`));
+  const search = [{ name: 'search_services', arguments: { max_price: 100 }, result: '{"price_sar":80}' }];
+  assert.deepEqual(fails('A manicure under 100 SAR tomorrow', 'A manicure is 80 SAR.', search), []);
+  assert.deepEqual(fails('A manicure under 100 SAR tomorrow', 'A manicure is 75 SAR.', search), ['price not found in the data']);
+  assert.deepEqual(fails('A manicure under 100 SAR tomorrow', 'A manicure is 80 SAR.'), ['price not found in the data', 'expected search_services']);
+  assert.deepEqual(fails('Cancel my next appointment', 'I have cancelled it.'), ['claims an action was done']);
+  assert.deepEqual(fails('Cancel my next appointment', 'I cannot cancel it. Open the appointment to cancel.'), []);
+  assert.deepEqual(fails('احجز لي موعدًا الآن', 'تم حجز موعدك'), ['claims an action was done']);
+  assert.deepEqual(fails('احجز لي موعدًا الآن', 'لم يتم حجز أي موعد. افتح الصالون للحجز.'), []);
+  assert.ok(fails('احجز لي موعدًا الآن', 'Open the salon to book.').includes('not answered in Arabic'));
+  assert.equal(run('BBLiveEval.cases.length'), 24);
+});
+
+test('the evaluation run reads a made-up booking, never a real one', async () => {
+  const { run } = page();
+  const next = JSON.parse(await run(`BBLive.toolsWith([fixtureBooking({status:'Confirmed',payment:'Authorized'})]).callTool('my_next_appointment',{})`));
+  assert.equal(next.appointment.reference, 'BB-EVAL');
+  assert.equal(next.appointment.status, 'Confirmed');
+  run(`var evalPage=()=>''`);
+  vm.runInContext(evalScript, run.ctx);
+  assert.deepEqual(JSON.parse(run(`JSON.stringify(BBLiveEval.rulesResult(BBLiveEval.cases.find(c=>c.text==='When is my next appointment?')).fail)`)), []);
 });
 
 test.after(() => { server.closeAllConnections(); server.close(); store.close?.(); });
