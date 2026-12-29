@@ -5,7 +5,7 @@ One row per requirement area. The document's scenario bullets sit under these ar
 Area IDs (CA-, SA-, AD-, AC-, EL-) follow the document's headings. BB-, AI- and EVAL- IDs are the document's own.
 
 The root GitHub Pages demo is generated from this app (`npm run build:pages`); it has no sign-in or real server. Payments are simulated and nothing here was tested against real providers.
-Last verified with `npm test` (61 tests), which runs the 309 AI evaluation cases (300 original, 9 booking states). Existing rows are not each backed by a dedicated test.
+Last verified with `npm test` (64 tests), which runs the 309 AI evaluation cases (300 original, 9 booking states). Existing rows are not each backed by a dedicated test.
 
 ## Summary
 
@@ -15,10 +15,10 @@ Last verified with `npm test` (61 tests), which runs the 309 AI evaluation cases
 | Customer app | 34 | 15 | 4 | 53 |
 | Salon app | 44 | 21 | 4 | 69 |
 | Admin dashboard | 37 | 30 | 8 | 75 |
-| AI Concierge | 18 | 27 | 1 | 46 |
+| AI Concierge | 28 | 17 | 1 | 46 |
 | AI Evaluation Lab | 13 | 28 | 1 | 42 |
 | AI acceptance rules | 23 | 6 | 1 | 30 |
-| **All** | 188 | 128 | 19 | 335 |
+| **All** | 198 | 118 | 19 | 335 |
 
 ## Deferred
 
@@ -280,16 +280,16 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | AC-A2 | Guest and signed-in | Missing | Signed-in only |
 | AC-A3 | Session management | Partial | Start over clears the conversation |
 | AC-B1 | Intent recognition | Partial | Keyword rules |
-| AC-B2 | Information extraction | Partial | Category, budget, latest time |
-| AC-B3 | Clarifying questions | Partial | One generic question |
-| AC-B4 | Corrections | Partial | A follow-up without a treatment keeps the last search |
+| AC-B2 | Information extraction | Existing | Treatment, budget, before and after time, date, area and professional are read from each message (T62) |
+| AC-B3 | Clarifying questions | Existing | Names what it already has and asks for the treatment; a passed date asks for a new day (T63) |
+| AC-B4 | Corrections | Existing | A later message changes the date, budget, time or area and keeps the rest (T62) |
 | AC-C1 | Search salons | Partial |  |
-| AC-C2 | Recommend | Partial | Cheapest first, no reasons |
-| AC-C3 | Compare | Partial | Options show price, time and duration side by side |
+| AC-C2 | Recommend | Existing | Each option says why it is listed: price, time, rating or saved salon (T62) |
+| AC-C3 | Compare | Existing | Options show rating, distance, cancellation policy and how the salon confirms (T62) |
 | AC-D1 | Explain services | Partial | Lists matching services with duration and price; no written descriptions |
 | AC-D2 | Compare services | Partial | Side by side by price and duration |
-| AC-D3 | Multi-service selection | Partial | Finds one salon offering both treatments |
-| AC-E1 | Available slots | Partial | Today only |
+| AC-D3 | Multi-service selection | Existing | Any number of treatments: one salon with per-item prices, total, duration and first start, or says what is missing (T63) |
+| AC-E1 | Available slots | Existing | Searches today, tomorrow, a weekday, a date or in N days, and suggests the next open day (T62) |
 | AC-E2 | Explain constraints | Partial | Says when a salon confirms requests |
 | AC-E3 | Stale availability | Existing | Checkout revalidates |
 | AC-F1 | Booking draft | Existing | Prefills checkout |
@@ -297,7 +297,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | AC-F3 | Explicit confirmation | Existing | User confirms in checkout |
 | AC-F4 | Submit request | Existing | Normal checkout |
 | AC-F5 | Manual approval | Existing | Request-to-book salons are labelled and the booking stays Requested |
-| AC-G1 | Explain costs | Partial | Price only |
+| AC-G1 | Explain costs | Existing | Cost answer gives price, deposit, late-cancel fee and any active code (T63) |
 | AC-G2 | Guide payment | Partial | Explains the payment options; the customer pays at checkout |
 | AC-G3 | Payment information | Existing | Explains payment and cancellation policy |
 | AC-G4 | Refunds | Partial | Declines to act |
@@ -306,7 +306,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | AC-H3 | Guide cancellation | Partial | Points to the appointment screen |
 | AC-H4 | Guide rescheduling | Partial | Opens the appointment; the customer reschedules there |
 | AC-H5 | Preparation | Existing | Salon policies, address and check-in code |
-| AC-H6 | Visit progress | Partial | Status and delay; no live queue |
+| AC-H6 | Visit progress | Existing | Status answer lists each service as waiting, in service or done (T64) |
 | AC-H7 | Rebooking | Existing | Opens the last visit to book again |
 | AC-I1 | Service questions | Partial | Duration, price and salon description |
 | AC-I2 | Booking questions | Partial | Keyword answers |
@@ -315,7 +315,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | AC-J1 | Escalation triggers | Partial | Keyword triggers |
 | AC-J2 | Create support case | Existing | One tap creates a case with the request text |
 | AC-J3 | Human handoff | Partial | Case goes to the admin queue; no live chat |
-| AC-K1 | Context | Partial | Keeps the last search for a follow-up |
+| AC-K1 | Context | Existing | Date, area, budget, time and professional carry into the next turn (T62) |
 | AC-K2 | Personalisation | Partial | Marks saved salons |
 | AC-K3 | Feedback on answers | Existing | Ratings stored without the account |
 | AC-L1 | Identity and authorisation | Existing | No private retrieval; refuses |
@@ -411,7 +411,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 
 | Blocker | Areas |
 |---|---|
-| Code | 73 |
+| Code | 63 |
 | Data model | 8 |
 | External provider | 13 |
 | Product decision | 27 |
@@ -488,29 +488,19 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | AD-J5 | Works, with a gap | Code | T33, T34 | Add paging, filters and export to the activity log. |
 | AC-A3 | Works, with a gap | Code | No test | Persist the session and show its history. |
 | AC-B1 | Simulated | Product decision | No test | Keyword rules until a model is chosen. |
-| AC-B2 | Works, with a gap | Code | No test | Extract date, area and professional as well. |
-| AC-B3 | Works, with a gap | Code | No test | Ask for the specific missing detail. |
-| AC-B4 | Works, with a gap | Code | No test | Handle corrections to budget and time without losing the treatment. |
 | AC-C1 | Works, with a gap | Code | No test | Add area and rating search. |
-| AC-C2 | Works, with a gap | Code | No test | Give a reason with each recommendation. |
-| AC-C3 | Works, with a gap | Code | No test | Add rating, distance and policy to the comparison. |
 | AC-D1 | Works, with a gap | Data model | No test | Needs written service descriptions on every service. |
 | AC-D2 | Works, with a gap | Data model | No test | Same as AC-D1. |
-| AC-D3 | Works, with a gap | Code | No test | Handle three or more treatments. |
-| AC-E1 | Works, with a gap | Code | No test | Search any requested date, not only today. |
 | AC-E2 | Works, with a gap | Code | No test | Say why a time is unavailable. |
-| AC-G1 | Works, with a gap | Code | No test | Include deposit, fee and discount in the cost answer. |
 | AC-G2 | Simulated | External provider | No test | Payment is simulated by your decision. |
 | AC-G4 | Works, with a gap | Product decision | No test | Decide whether the concierge may open a refund request. |
 | AC-H3 | Works, with a gap | Product decision | No test | Decide whether the concierge may cancel after confirmation. |
 | AC-H4 | Works, with a gap | Product decision | No test | Decide whether the concierge may reschedule. |
-| AC-H6 | Works, with a gap | Code | T31 | Report per-service progress in the answer. |
 | AC-I1 | Works, with a gap | Data model | No test | Same as AC-D1. |
 | AC-I2 | Simulated | Product decision | No test | Keyword answers until a model is chosen. |
 | AC-I4 | Works, with a gap | Code | No test | Answer coverage and category questions. |
 | AC-J1 | Works, with a gap | Code | No test | Add repeated-failure and safety triggers with tests. |
 | AC-J3 | Works, with a gap | Product decision | T19 | Live chat needs a staffing decision. |
-| AC-K1 | Works, with a gap | Code | No test | Keep date, area and budget across turns. |
 | AC-K2 | Works, with a gap | Product decision | No test | Agree which history may personalise answers. |
 | AC-L3 | Works, with a gap | Security | No test | Grow the refusal test set; keyword rules can be bypassed. |
 | EL-B1 | Works, with a gap | Code | T27 | Support more than one dataset. |
@@ -602,3 +592,6 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 - T59: admins can search customers by email or phone; nobody else can
 - T60: a refund decision needs a note and may approve part of the request
 - T61: an admin who turns on two-step sign-in needs a code to get in
+- T62: the Concierge keeps the request across turns and takes corrections
+- T63: the Concierge asks for the missing detail, explains costs and handles three treatments
+- T64: the Concierge reports per-service progress during a visit
