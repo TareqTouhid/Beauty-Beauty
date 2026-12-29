@@ -12,6 +12,15 @@ Live: https://tareqtouhid.github.io/Beauty-Beauty/
 
 All names and data are fictional.
 
+## Live AI Concierge (optional)
+
+In the customer app, the Concierge has two modes. **Rules engine** is the default: deterministic, no model, and the one the Evaluation Lab grades. **Live AI** uses [TensorPass AI Connect](https://github.com/tensorpass/aiconnect): a model on the visitor's own AI account answers, using four read-only tools that run in the page (search the catalogue, check open times, read your next appointment, read the salon policy). It cannot book, change or pay.
+
+- Pages demo only. The server in `app/` keeps its strict content security policy and loads no outside script.
+- The AI Connect script is one pinned version from jsDelivr with a subresource integrity hash, loaded only when Live AI is chosen. If it does not load, the rules engine is shown.
+- To turn on TensorPass free answers, put the site key in `app/scripts/pages/aiconnect.json` and run `npm run build:pages`. The key is public (`tpk_…`); the build refuses anything else.
+- AI answers can be wrong. Do not type personal or medical details.
+
 ## Repository layout
 - Repo root: the static GitHub Pages simulator (browser-only, localStorage). `app.html`, `admin.html`, `backend.js`, `css/` and `img/app/` are generated: change `app/` and run `npm run build:pages` there. CI fails if they are out of date.
 - `app/`: the real app with a backend (Node + SQLite today; moving to Postgres). See `app/README.md` and `CONTRIBUTING.md`.

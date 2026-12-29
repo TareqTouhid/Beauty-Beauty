@@ -1589,7 +1589,8 @@ function handle(url, init) {
 window.fetch = (input, init) => {
   let url;
   try { url = new URL(typeof input === 'string' ? input : input.url, location.href); } catch { return realFetch(input, init); }
-  if (!url.pathname.includes('/api/')) return realFetch(input, init);
+  // Only this site's own /api/ is the demo backend. Other hosts, such as an AI provider's /api/, go to the network.
+  if (url.origin !== new URL(location.href).origin || !url.pathname.includes('/api/')) return realFetch(input, init);
   return Promise.resolve().then(() => handle(url, init || {}));
 };
 
