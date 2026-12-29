@@ -3,7 +3,7 @@ import { newSecret, matchStep } from './lib/totp.js';
 import { createServer } from 'node:http';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { Store, checkPassword, sha } from './lib/store.js';
+import { Store, TODAY, checkPassword, sha } from './lib/store.js';
 import { browserRules } from './lib/browser-rules.js';
 import { loadPage } from './lib/page-sandbox.js';
 import vm from 'node:vm';
@@ -65,7 +65,7 @@ async function body(req, max = 1_500_000) {
 const VISITOR = { id: '', role: 'customer', name: 'Guest', guest: true };
 const VISITOR_SEARCH = { id: 'visitor', role: 'visitor' };
 const bootScript = (user, state) =>
-  `<script>window.__BOOT=${JSON.stringify({ me: { id: user.id, role: user.role, name: user.name, guest: user.guest }, state }).replace(/</g, '\\u003c')}</script>`;
+  `<script>window.__BOOT=${JSON.stringify({ me: { id: user.id, role: user.role, name: user.name, guest: user.guest }, today: TODAY, state }).replace(/</g, '\\u003c')}</script>`;
 
 export const server = createServer(async (req, res) => {
   try {

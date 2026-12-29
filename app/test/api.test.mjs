@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 process.env.BB_DB = ':memory:'; process.env.BB_NO_LISTEN = '1'; process.env.BB_LOGIN_LIMIT = '1000'; process.env.BB_DEMO_PASSWORD = 'test-password-1';
+process.env.BB_TODAY ||= '2027-01-24';
 const { server, store } = await import('../server.js');
 const { codeAt } = await import('../lib/totp.js');
 await new Promise((r) => server.listen(0, r));
