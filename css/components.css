@@ -60,10 +60,18 @@ b, strong { font-weight: var(--bb-w-semibold); font-variant-numeric: var(--bb-ta
   width: min(calc(100% - 32px), 388px); min-height: 72px;
   display: flex; align-items: center; justify-content: space-between; gap: 4px;
   padding: var(--bb-nav-pad);
-  background: color-mix(in srgb, var(--nav-surface) 92%, transparent);
+  background: color-mix(in srgb, var(--nav-surface) 62%, transparent);
   border: 1px solid var(--bb-glass-line); border-radius: var(--bb-nav-radius);
   box-shadow: var(--bb-e-floating);
-  backdrop-filter: blur(var(--bb-glass-blur)) saturate(140%);
+  -webkit-backdrop-filter: blur(var(--bb-glass-blur)) saturate(160%);
+  backdrop-filter: blur(var(--bb-glass-blur)) saturate(160%);
+}
+/* Frosted strip under and around the bar, so the page scrolling behind it is blurred. */
+#app:has(.nav)::after {
+  content: ""; position: fixed; z-index: 49; bottom: 0; left: 50%; transform: translateX(-50%);
+  width: min(100%, 420px); height: calc(112px + env(safe-area-inset-bottom)); pointer-events: none;
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  -webkit-mask-image: linear-gradient(transparent, black 45%); mask-image: linear-gradient(transparent, black 45%);
 }
 .nav button {
   flex: 1; min-width: 0; min-height: 56px; padding: 8px 4px 6px;
@@ -71,7 +79,7 @@ b, strong { font-weight: var(--bb-w-semibold); font-variant-numeric: var(--bb-ta
   border-radius: var(--bb-nav-item-radius); color: var(--text-secondary);
   font-size: 11px; line-height: 14px; font-weight: var(--bb-w-medium);
 }
-.nav button.active { background: var(--bg-selected); color: var(--text-link); }
+.nav button.active { background: color-mix(in srgb, var(--bb-purple-500) 18%, transparent); color: var(--text-link); }
 .nav svg { width: 22px; height: 22px; stroke-width: var(--bb-icon-stroke); }
 .nav button.active svg, .nav button.active svg path + path { fill: none; stroke: currentColor; }
 
