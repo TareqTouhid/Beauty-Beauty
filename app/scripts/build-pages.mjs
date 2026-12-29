@@ -15,6 +15,19 @@ function swap(text, from, to, count = 1) {
   return text.split(from).join(to);
 }
 
+// TensorPass AI Connect for the optional live Concierge: one pinned file, checked by the browser against this hash.
+const AI_CONNECT = {
+  src: 'https://cdn.jsdelivr.net/npm/@tensorpass/aiconnect-elements@0.1.30/dist/aiconnect-elements.js',
+  integrity: 'sha384-2+P6TzHBaHBA+cIcpH5zj3y/kTGzgPdmmQPHA91wvGhzfxCe4BZ17VMeI4o/jNnE',
+};
+
+function liveAi() {
+  const { siteKey = '' } = JSON.parse(read('scripts/pages/aiconnect.json'));
+  // The site key is public and starts with tpk_. Anything else may be a secret, which must not be published.
+  if (siteKey && !/^tpk_[\w-]+$/.test(siteKey)) throw new Error('build-pages: siteKey in aiconnect.json must be a public TensorPass key (tpk_...)');
+  return `<script>window.__BB_AI=${JSON.stringify({ siteKey, ...AI_CONNECT })}</script><script>${read('scripts/pages/live-ai.js')}</script>`;
+}
+
 /** lib/*.js as plain script: imports and exports removed, everything in one scope. */
 const inline = (p) => read(p).replace(/^import .*\n/gm, '').replace(/^export (?=(async |)(function|const|class|let))/gm, '');
 
@@ -46,7 +59,7 @@ function appPage(kind, manifest) {
   h = swap(h, 'function render(){let not=', read('scripts/pages/demo-icons.js') + 'function render(){let not=');
   h = swap(h, '</head>', `<script>window.__BB_APP="${kind}"</script><script src="backend.js"></script><link rel="stylesheet" href="css/tokens.css"><link rel="stylesheet" href="css/components.css"><style>${read('scripts/pages/demo.css')}</style></head>`);
   const end = h.lastIndexOf('</body>');
-  h = h.slice(0, end) + `<script>${read('scripts/pages/demo-motion.js')}</script>` + h.slice(end);
+  h = h.slice(0, end) + `<script>${read('scripts/pages/demo-motion.js')}</script>` + (kind === 'app' ? liveAi() : '') + h.slice(end);
   if (kind === 'admin') {
     h = swap(h, '<html data-mode="app-light"', '<html data-mode="admin-light"');
     h = h.replace(/ class="benchmark-mobile"/g, '');
