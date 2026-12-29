@@ -69,8 +69,8 @@ const BBLive = (function () {
     my_next_appointment: {
       description: 'The next upcoming appointment of the customer who is chatting. Never returns anyone else’s.',
       inputSchema: obj({}),
-      run() {
-        const b = S.bookings.filter((x) => x.owner === 'demo' && isUpcoming(x)).sort(soonest)[0];
+      run(a, bookings) {
+        const b = bookings.filter((x) => x.owner === 'demo' && isUpcoming(x)).sort(soonest)[0];
         if (!b) return { appointment: null };
         return { appointment: { reference: b.id, salon: salon(b.salon)?.name, date: b.date, start: fmt(b.start), end: fmt(b.end), treatments: b.items.map((i) => i.name), status: b.status, total_sar: b.total, payment: b.payment + ' (simulated)', minutes_late: b.delay || 0 } };
       },
@@ -88,16 +88,18 @@ const BBLive = (function () {
     },
   };
 
-  const tools = {
+  // `bookings` is given by the admin's evaluation run, which uses a made-up booking instead of a real one.
+  const toolsWith = (bookings) => ({
     async listTools() {
       return Object.entries(TOOLS).map(([name, t]) => ({ name, description: t.description, inputSchema: t.inputSchema, annotations: { readOnlyHint: true } }));
     },
     async callTool(name, args) {
       const tool = Object.prototype.hasOwnProperty.call(TOOLS, name) && TOOLS[name];
       if (!tool) throw new Error('Unknown tool: ' + name);
-      return JSON.stringify(tool.run(args || {}));
+      return JSON.stringify(tool.run(args || {}, bookings || S.bookings));
     },
-  };
+  });
+  const tools = toolsWith();
 
   function system() {
     const weekday = new Date(DAY + 'T12:00:00Z').toLocaleDateString('en-GB', { weekday: 'long', timeZone: 'UTC' });
@@ -173,5 +175,5 @@ const BBLive = (function () {
     + '.bb-live-note{font-size:12px;line-height:1.5}';
   document.head.appendChild(style);
 
-  return { show, tools, system };
+  return { show, tools, toolsWith, system };
 })();
