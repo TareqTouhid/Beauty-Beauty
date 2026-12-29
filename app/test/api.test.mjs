@@ -367,11 +367,14 @@ test('AI feedback, authored cases, release approval and rollback are stored and 
   assert.equal(A.evalCases.length, 1);
   assert.ok((await put({ release: { action: 'approve' } })).some((e) => /gate/.test(e)));
   const run = (variant, at) => ({ variant, at, scope: 'All', datasetVersion: 2, passed: 1, results: [{ id: 'E-001', pass: true }], gates: [{ name: 'x', pass: true }] });
-  await put({ evalRun: run('loose', 'a') }); assert.deepEqual(await put({ release: { action: 'approve' } }), []);
+  // The server scores the variant itself, so the weak one is refused whatever the browser claims.
+  await put({ evalRun: run('loose', 'a') }); assert.ok((await put({ release: { action: 'approve' } })).some((e) => /gate/.test(e)));
   await put({ evalRun: run('grounded', 'b') }); assert.deepEqual(await put({ release: { action: 'approve' } }), []);
+  await put({ evalRun: run('grounded', 'c') }); assert.deepEqual(await put({ release: { action: 'approve' } }), []);
+  assert.equal(A.releases.length, 2);
   assert.equal(A.concierge.variant, 'grounded');
   assert.deepEqual(await put({ release: { action: 'rollback' } }), []);
-  assert.equal(A.concierge.variant, 'loose');
+  assert.equal(A.releases.length, 1);
   await put({ review: { id: 'E-001', verdict: 'Disagree', note: 'check' }, conciergeEnabled: false });
   assert.equal(A.evalReviews['E-001'].verdict, 'Disagree');
   assert.equal((await c.get()).concierge.enabled, false);

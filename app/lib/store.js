@@ -39,6 +39,11 @@ export function checkPassword(pw, stored) {
 }
 export const sha = (t) => createHash('sha256').update(t).digest('hex');
 
+/** Traces and test cases keep no email addresses or phone numbers. Dates are too short to match. */
+const redact = (text) => String(text)
+  .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '[email]')
+  .replace(/\+?\d[\d ()-]{7,}\d/g, (m) => (m.replace(/\D/g, '').length >= 9 ? '[phone]' : m));
+
 export class Store {
   constructor(file) {
     if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
@@ -997,7 +1002,7 @@ export class Store {
       const fb = inc.feedback;
       if (role === 'customer' && fb && clip(fb.text, 500).trim()) {
         // Kept without the account, so it can become a test case without carrying personal data.
-        this.setKv('feedback', [{ id: rid('FB-'), at: new Date().toISOString(), text: clip(fb.text, 500).trim(), intent: clip(fb.intent, 30), helpful: !!fb.helpful }, ...this.getKv('feedback', [])].slice(0, 200));
+        this.setKv('feedback', [{ id: rid('FB-'), at: new Date().toISOString(), text: redact(clip(fb.text, 500).trim()), intent: clip(fb.intent, 30), helpful: !!fb.helpful }, ...this.getKv('feedback', [])].slice(0, 200));
       }
       if (perms.includes('ai')) {
         const nc = inc.newCase;
@@ -1005,21 +1010,28 @@ export class Store {
           const cases = this.getKv('evalCases', []);
           if (cases.length < 500) {
             const id = 'C-' + String(cases.length + 1).padStart(3, '0');
-            this.setKv('evalCases', [...cases, { id, group: 'Authored', text: clip(nc.text, 500).trim(), expected: nc.expected, requirement: clip(nc.requirement, 20) }]);
-            this.audit(user, 'Test case added', id, clip(nc.text, 100));
+            this.setKv('evalCases', [...cases, { id, group: 'Authored', text: redact(clip(nc.text, 500).trim()), expected: nc.expected, requirement: clip(nc.requirement, 20) }]);
+            this.audit(user, 'Test case added', id, redact(clip(nc.text, 100)));
           }
         }
         const rv = inc.review;
         if (rv && /^[EC]-\d{3}$/.test(String(rv.id)) && ['Agree', 'Disagree'].includes(rv.verdict)) {
-          this.setKv('evalReviews', { ...this.getKv('evalReviews', {}), [rv.id]: { verdict: rv.verdict, note: clip(rv.note, 500), by: user.name, at: new Date().toISOString() } });
+          // The first reviewer keeps their verdict; a different admin's becomes the second.
+          const all = this.getKv('evalReviews', {}), old = all[rv.id];
+          const mine = { verdict: rv.verdict, note: redact(clip(rv.note, 500)), by: user.name, byId: user.id, at: new Date().toISOString() };
+          const next = !old || old.byId === user.id ? { ...mine, ...(old?.second ? { second: old.second } : {}) } : { ...old, second: mine };
+          this.setKv('evalReviews', { ...all, [rv.id]: next });
           this.audit(user, 'Result reviewed', rv.id, rv.verdict);
         }
         const releases = this.getKv('releases', []);
         if (inc.release?.action === 'approve') {
-          const run = this.getKv('evalRun');
-          if (!run || !run.gates?.length || !run.gates.every((x) => x.pass) || run.scope !== 'All') err('A release needs a full evaluation run with every gate passing.');
+          const seen = this.getKv('evalRun');
+          // With a server there is nothing to trust in the browser's scores: run the cases again here.
+          const run = this.scorer && seen ? this.scorer(seen.variant, user) : seen;
+          if (!run || !run.gates?.length || !run.gates.every((x) => x.pass) || seen.scope !== 'All') err('A release needs a full evaluation run with every gate passing.');
           else {
-            this.setKv('releases', [{ variant: run.variant, at: new Date().toISOString(), by: user.name, passed: run.passed, total: run.results.length, datasetVersion: run.datasetVersion }, ...releases].slice(0, 50));
+            const failed = run.results.filter((x) => !x.pass).map((x) => x.id);
+            this.setKv('releases', [{ variant: run.variant, at: new Date().toISOString(), by: user.name, passed: run.passed, total: run.results.length, datasetVersion: run.datasetVersion, failed, scoredBy: this.scorer ? 'server' : 'browser' }, ...releases].slice(0, 50));
             this.setKv('concierge', { ...this.concierge(), variant: run.variant });
             this.audit(user, 'Release approved', run.variant, `${run.passed}/${run.results.length}`);
           }
@@ -1070,6 +1082,7 @@ export class Store {
         }
         if (inc.evalRun && typeof inc.evalRun === 'object' && Array.isArray(inc.evalRun.results) && JSON.stringify(inc.evalRun).length < 600000) {
           const prev = this.getKv('evalRun');
+          for (const r of inc.evalRun.results) { if (typeof r?.text === 'string') r.text = redact(r.text); for (const step of r?.steps || []) step.text = redact(step.text); }
           if (!prev || prev.at !== inc.evalRun.at) {
             const g = Array.isArray(inc.evalRun.gates) ? inc.evalRun.gates : [];
             const hist = this.getKv('evalHistory', []);
