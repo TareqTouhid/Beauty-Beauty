@@ -127,7 +127,7 @@ const BBLive = (function () {
     if (S.concierge?.enabled === false) return rulesPage();
     if (mode === 'rules') return rulesPage().replace('<section class="section booking-layout">', () => switcher() + '<section class="section booking-layout">');
     const t = words();
-    return `<div class="hero-mini" style="background:radial-gradient(ellipse at 80% 70%,#b11db2,transparent 70%),linear-gradient(145deg,#140129,#35006f 65%,#8b1a7d)"><span class="eyebrow">${t.eyebrow}</span><h1>${t.title}</h1><small>${t.sub}</small></div>${switcher()}<section class="section stack"><div id="bb-live"></div><p class="card bb-live-note">${t.note} ${cfg.siteKey ? t.free : t.own}</p></section>`;
+    return `<div class="hero-mini" style="background:radial-gradient(ellipse at 80% 70%,#b11db2,transparent 70%),linear-gradient(145deg,#140129,#35006f 65%,#8b1a7d)"><h1>${t.title}</h1></div>${switcher()}<section class="section stack"><div id="bb-live"></div><p class="card bb-live-note">${t.note} ${cfg.siteKey ? t.free : t.own}</p></section>`;
   };
 
   function load() {
