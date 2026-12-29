@@ -1,99 +1,192 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Three-view simulator — Beauty Beauty</title>
+<meta name="description" content="Book, pay, check in and cancel in one app and watch the other two update. A browser-only demo with simulated data and simulated payments.">
+<link rel="canonical" href="https://tareqtouhid.github.io/Beauty-Beauty/simulator.html">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2335006f'/%3E%3Ctext x='16' y='22' font-family='Arial' font-size='17' font-weight='700' fill='%23fff' text-anchor='middle'%3Eb%3Ctspan fill='%23f000d8'%3E%C2%B7%3C/tspan%3Eb%3C/text%3E%3C/svg%3E">
+<meta name="theme-color" content="#35006f">
+<meta property="og:type" content="website"><meta property="og:site_name" content="Beauty Beauty"><meta property="og:url" content="https://tareqtouhid.github.io/Beauty-Beauty/simulator.html">
+<meta property="og:title" content="Beauty Beauty live demo: customer, salon and admin in sync">
+<meta property="og:description" content="Book, pay, check in and cancel in one app and watch the other two update. A browser-only demo with simulated data and simulated payments.">
+<meta property="og:image" content="https://tareqtouhid.github.io/Beauty-Beauty/img/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="The Beauty Beauty customer app, salon app and admin console side by side">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="Beauty Beauty live demo: customer, salon and admin in sync"><meta name="twitter:description" content="Book, pay, check in and cancel in one app and watch the other two update. A browser-only demo with simulated data and simulated payments."><meta name="twitter:image" content="https://tareqtouhid.github.io/Beauty-Beauty/img/og.png">
 <style>
 @font-face{font-family:Manrope;src:url(fonts/Manrope-VariableFont_wght.ttf) format('truetype');font-weight:200 800;font-display:swap}
-:root{--purple:#35006f;--magenta:#f000d8;--ink:#140129;--line:#e3dcee;--muted:#6a6076}
-*{box-sizing:border-box}body{margin:0;font-family:Manrope,system-ui,Arial,sans-serif;color:var(--ink);background:radial-gradient(ellipse at 30% 0,#e6d6f8,#f5effb 60%);min-height:100dvh}
-header{display:flex;align-items:center;gap:16px;padding:14px 22px;background:linear-gradient(90deg,#1d0a33,#35006f);color:#fff;flex-wrap:wrap}
-header h1{margin:0;font-size:20px;font-weight:500;letter-spacing:-.05em}header h1 span{color:#f79de6}header small{display:inline-block;margin-left:14px;font-size:14px;font-weight:400;letter-spacing:0;opacity:.8;padding-left:14px;border-left:1px solid #ffffff40}
-#gate{display:flex;gap:12px;margin-left:auto;align-items:center}input,button{font:inherit}input{padding:9px 12px;border-radius:10px;border:0;min-width:210px}
-button{cursor:pointer;border:0;border-radius:10px;padding:9px 13px;font-weight:600;background:var(--magenta);color:#1a0030}button.alt{background:#fff;color:var(--purple);border:1px solid var(--line)}button:disabled{opacity:.45;cursor:not-allowed}
-.wrap{display:grid;grid-template-columns:auto auto minmax(380px,1fr);gap:18px;padding:18px 22px;align-items:start}
-.pane h2{margin:0 0 8px;font-size:14px;font-weight:600;letter-spacing:0;color:var(--purple)}
-.phone{width:392px;height:760px;border-radius:30px;overflow:hidden;border:6px solid #1d0a33;background:#fff;box-shadow:0 16px 40px #14012933}
-.phone iframe{width:100%;height:100%;border:0}
-.desk{height:760px;border-radius:14px;overflow:hidden;border:6px solid #1d0a33;background:#fff;box-shadow:0 16px 40px #14012933;position:relative}
-.desk iframe{position:absolute;left:0;top:0;width:1280px;height:960px;border:0;transform-origin:0 0}.wrap{justify-content:center}
-.panel{margin:0 22px 22px;display:grid;grid-template-columns:1fr 1fr;gap:18px}
-.card{background:#fff;border:1px solid var(--line);border-radius:18px;padding:16px}
-.card h3{margin:0 0 4px;font-size:15px}.card p{margin:0 0 12px;color:var(--muted);font-size:12.5px}
-.btns{display:flex;flex-wrap:wrap;gap:8px}.grp{margin-bottom:14px}.grp b{display:block;font-size:12px;font-weight:600;letter-spacing:0;color:var(--muted);margin-bottom:6px}
-#log{font:12px/1.5 ui-monospace,Consolas,monospace;max-height:300px;overflow:auto;white-space:pre-wrap}
-#log div{padding:3px 0;border-bottom:1px dashed #eee}.ok{color:#0b7a3b}.bad{color:#b3261e}.info{color:#35006f}
-@media(max-width:1500px){.wrap{grid-template-columns:auto auto}.desk{grid-column:1/-1}.panel{grid-template-columns:1fr}}
-.tabs{display:none}
-@media(max-width:900px){
- header{padding:10px 14px;gap:8px}header h1{font-size:17px}header small{display:none}
- #gate{margin-left:auto}#gate span{display:none}
- .tabs{display:flex;gap:6px;position:sticky;top:0;z-index:5;padding:8px 12px;background:#f5effb;border-bottom:1px solid var(--line)}
- .tabs button{flex:1;background:#fff;color:var(--purple);border:1px solid var(--line);padding:11px 6px;min-height:44px}
- .tabs button[aria-selected=true]{background:var(--purple);color:#fff;border-color:var(--purple)}
- .wrap{display:block;position:relative;padding:0;height:calc(100dvh - 128px);min-height:480px}
- .pane{position:absolute;inset:0;visibility:hidden}.pane.on{visibility:visible}
- .pane h2{display:none}
- .phone,.desk{width:100%;height:100%;border:0;border-radius:0;box-shadow:none}
- .desk iframe{width:100%!important;height:100%!important;transform:none!important}
- .panel{margin:14px 12px 24px;grid-template-columns:1fr}
- .btns button{flex:1 1 100%;text-align:left;min-height:44px}
- #log{max-height:240px}
+:root{--purple:#35006f;--magenta:#f000d8;--ink:#140129;--line:#e3dcee;--muted:#5d5369;--soft:#f5effb;--good:#087451;--good-bg:#e4f4ec;--bad:#b4233a;--bad-bg:#fbe6ea;--warn:#7a4b03;--warn-bg:#fdf1dc}
+*{box-sizing:border-box}html{scroll-padding-top:72px}
+body{margin:0;font-family:Manrope,system-ui,Arial,sans-serif;font-size:14px;color:var(--ink);background:radial-gradient(ellipse at 30% 0,#e6d6f8,#f5effb 60%) var(--soft);min-height:100vh;min-height:100dvh}
+header{display:flex;align-items:center;gap:8px 16px;padding:12px 24px;background:linear-gradient(90deg,#1d0a33,#35006f);color:#fff;flex-wrap:wrap}
+h1{margin:0;font-size:20px;font-weight:500;letter-spacing:-.05em}h1 span{color:#f79de6}h1 small{display:inline-block;margin-left:12px;font-size:14px;font-weight:400;letter-spacing:0;color:#e4dbf2;padding-left:12px;border-left:1px solid #ffffff40}
+.note{margin:0 0 0 auto;font-size:13px;color:#e4dbf2;font-variant-numeric:tabular-nums}
+button{font:inherit;cursor:pointer;min-height:44px;border-radius:12px;padding:8px 12px;font-weight:600;background:#fff;color:var(--purple);border:1px solid #cfc3e3;transition:background-color .15s,border-color .15s,transform .15s}
+button:hover:not(:disabled):not([aria-disabled=true]){background:#efe7fa;border-color:var(--purple)}
+button:active:not(:disabled):not([aria-disabled=true]){transform:translateY(1px)}
+button:disabled,button[aria-disabled=true]{opacity:.5;cursor:progress}
+:focus-visible{outline:3px solid #8b3ee8;outline-offset:2px}header :focus-visible{outline-color:#fff}
+.shell{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:24px;padding:16px 24px 24px;align-items:start;max-width:2200px;margin:0 auto}
+.wrap{display:flex;flex-wrap:wrap;justify-content:center;gap:20px 24px;min-width:0}
+.pane{min-width:0}.pane.wide{flex:1 1 720px;max-width:1292px}
+.pane-head{display:flex;align-items:center;gap:8px;margin-bottom:8px;min-height:24px}
+.pane h2{margin:0;font-size:14px;font-weight:600;color:var(--purple)}
+.updated{visibility:hidden;font-size:12px;font-weight:600;color:#1a0030;background:var(--magenta);border-radius:999px;padding:2px 8px}
+.pane.changed .updated{visibility:visible}
+.open{margin-left:auto;font-size:13px;font-weight:500;color:var(--purple);text-underline-offset:3px;padding:4px 0}
+.phone,.desk{position:relative;overflow:hidden;border:6px solid #1d0a33;background:var(--soft);box-shadow:0 16px 40px #35006f33;transition:box-shadow .25s}
+.phone{width:392px;height:clamp(620px,calc(100vh - 80px),760px);border-radius:32px}
+.desk{height:760px;border-radius:16px}
+.phone::before,.desk::before{content:"Loading the app…";position:absolute;inset:0;display:grid;place-items:center;color:var(--muted)}
+.pane.changed .phone,.pane.changed .desk{box-shadow:0 0 0 4px var(--magenta),0 16px 40px #35006f33}
+iframe{position:relative;display:block;width:100%;height:100%;border:0}
+.desk iframe{position:absolute;left:0;top:0;width:1280px;height:960px;transform-origin:0 0}
+aside{position:sticky;top:0;max-height:100vh;max-height:100dvh;overflow:auto;display:flex;flex-direction:column;gap:12px;margin:-16px -4px -24px 0;padding:16px 4px 24px 0;scrollbar-width:thin}
+.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:0 2px 8px #35006f0f}
+.card h2{margin:0 0 4px;font-size:16px;font-weight:600}.card p{margin:0;color:var(--muted);font-size:13px;line-height:1.5}
+.grp{margin-top:8px}.grp h3{margin:0 0 4px;font-size:13px;font-weight:600;color:var(--muted)}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:6px}.btns button{min-height:40px;font-size:13px;white-space:nowrap;text-align:center;padding:6px 4px}
+.btns button.next{background:var(--magenta);border-color:var(--magenta);color:#1a0030}
+.btns button.next:hover:not([aria-disabled=true]):not(:disabled){background:#ff33e6;border-color:#ff33e6}
+#result .state{display:inline-block;margin:4px 0 8px;padding:4px 10px;border-radius:999px;font-weight:600;font-size:13px;background:var(--soft);color:var(--purple)}
+#result[data-kind=ok] .state{background:var(--good-bg);color:var(--good)}
+#result[data-kind=bad] .state{background:var(--bad-bg);color:var(--bad)}
+#result[data-kind=warn] .state{background:var(--warn-bg);color:var(--warn)}
+#result p.msg{color:var(--ink)}
+dl{margin:12px 0 0;display:grid;gap:8px}dl div{display:grid;grid-template-columns:72px 1fr;gap:8px;border-top:1px solid var(--line);padding-top:8px}
+dt{font-weight:600;color:var(--purple);font-size:13px}dd{margin:0;font-size:13px;line-height:1.5;font-variant-numeric:tabular-nums}
+summary{cursor:pointer;font-weight:600;min-height:24px}
+#log{list-style:none;margin:8px 0 0;padding:0;font-size:13px;line-height:1.5;max-height:240px;overflow:auto;font-variant-numeric:tabular-nums}
+#log li{padding:8px 0;border-top:1px solid var(--line)}#log time{color:var(--muted);margin-right:8px}
+.tabs,.toast{display:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(max-width:1239px){
+ .shell{grid-template-columns:minmax(0,1fr) 320px;gap:16px;padding:12px 16px 24px}
+ aside{margin:-12px -4px -24px 0;padding-top:12px}
+ .wrap{display:block}
+ .tabs{display:flex;gap:8px;margin-bottom:12px}
+ .tabs button{flex:1;position:relative}
+ .tabs button[aria-selected=true],.tabs button[aria-selected=true]:hover{background:var(--purple);color:#fff;border-color:var(--purple)}
+ .tabs button.changed::after{content:"";position:absolute;top:6px;right:8px;width:8px;height:8px;border-radius:50%;background:var(--magenta)}
+ .pane{display:none}.pane.on{display:block}.pane h2{display:none}
+ .phone{margin:0 auto;max-width:100%}
+ .desk{height:760px}
+ .desk iframe{width:100%;height:100%;transform:none!important}
 }
+@media(max-width:767px){
+ .btns button{min-height:44px}
+ header{padding:10px 12px}h1{font-size:17px}h1 small{display:none}
+ .note{order:3;width:100%;margin:0;font-size:12px}#reset{margin-left:auto}
+ .shell{display:block;padding:0 0 88px}
+ .tabs{position:sticky;top:0;z-index:5;margin:0;padding:8px 12px;background:var(--soft);border-bottom:1px solid var(--line)}
+ .pane-head{margin:0;padding:0 12px;min-height:0;justify-content:flex-end}.pane .updated{display:none}
+ .phone,.desk{width:100%;height:calc(100vh - 190px);height:calc(100svh - 190px);min-height:440px;border:0;border-radius:0;box-shadow:none}
+ .pane.changed .phone,.pane.changed .desk{box-shadow:inset 0 0 0 3px var(--magenta)}
+ aside{position:static;max-height:none;margin:0;padding:12px;overflow:visible}
+ .toast.show{display:flex;position:fixed;left:8px;right:8px;bottom:calc(8px + env(safe-area-inset-bottom));z-index:10;align-items:center;gap:12px;padding:8px 8px 8px 16px;border-radius:16px;background:#1d0a33;color:#fff;box-shadow:0 8px 24px #14012955}
+ .toast span{flex:1;font-size:13px;line-height:1.4}.toast button{flex:none}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}button:active{transform:none!important}}
 </style><script src="backend.js"></script></head><body>
 <header><h1>beauty<span>·</span>beauty <small>Three-view simulator</small></h1>
-<div id="gate"><span style="font-size:12px;opacity:.85;align-self:center">Runs entirely in your browser · simulated data · no real payments · <span class="build">Demo build ecaa58c</span></span><button id="reset" class="alt" type="button">Reset demo data</button></div></header>
-<nav class="tabs" role="tablist" aria-label="Choose a view"><button role="tab" data-v="customer" aria-selected="true">Customer</button><button role="tab" data-v="seller" aria-selected="false">Salon</button><button role="tab" data-v="admin" aria-selected="false">Admin</button></nav>
+<p class="note">Simulated data · no real payments · runs in your browser · <span class="build">Demo build ccd9e6e</span></p><button id="reset" type="button">Reset demo data</button></header>
+<main class="shell">
+<div>
+<div class="tabs" role="tablist" aria-label="Choose an app"><button type="button" role="tab" id="tab-customer" aria-controls="pane-customer" data-v="customer" aria-selected="true">Customer</button><button type="button" role="tab" id="tab-seller" aria-controls="pane-seller" data-v="seller" aria-selected="false">Salon</button><button type="button" role="tab" id="tab-admin" aria-controls="pane-admin" data-v="admin" aria-selected="false">Admin</button></div>
 <div class="wrap">
- <section class="pane" data-p="customer"><h2>Customer app</h2><div class="phone"><iframe id="f-customer" title="Customer app"></iframe></div></section>
- <section class="pane" data-p="seller"><h2>Salon app</h2><div class="phone"><iframe id="f-seller" title="Salon app"></iframe></div></section>
- <section class="pane" data-p="admin"><h2>Admin console</h2><div class="desk" id="deskwrap"><iframe id="f-admin" title="Admin console"></iframe></div></section>
+ <section class="pane" id="pane-customer" data-p="customer" aria-labelledby="h-customer"><div class="pane-head"><h2 id="h-customer">Customer app</h2><span class="updated">Updated</span><a class="open" href="app.html?as=customer" target="_blank" rel="noopener">Open in new tab<span class="sr">: Customer app</span></a></div><div class="phone"><iframe id="f-customer" title="Customer app"></iframe></div></section>
+ <section class="pane" id="pane-seller" data-p="seller" aria-labelledby="h-seller"><div class="pane-head"><h2 id="h-seller">Salon app</h2><span class="updated">Updated</span><a class="open" href="app.html?as=seller" target="_blank" rel="noopener">Open in new tab<span class="sr">: Salon app</span></a></div><div class="phone"><iframe id="f-seller" title="Salon app"></iframe></div></section>
+ <section class="pane wide" id="pane-admin" data-p="admin" aria-labelledby="h-admin"><div class="pane-head"><h2 id="h-admin">Admin console</h2><span class="updated">Updated</span><a class="open" href="admin.html?as=admin" target="_blank" rel="noopener">Open in new tab<span class="sr">: Admin console</span></a></div><div class="desk" id="deskwrap"><iframe id="f-admin" title="Admin console"></iframe></div></section>
 </div>
-<div class="panel">
- <div class="card"><h3>Scenario runner</h3><p>Each button acts through the real apps and the same booking rules as the server version (running in your browser here). Watch the other two screens update live.</p>
-  <div class="grp"><b>Happy path</b><div class="btns"><button data-s="book-ok" disabled>1 · Customer books (payment succeeds)</button><button data-s="in" disabled>2 · Salon checks in</button><button data-s="start" disabled>3 · Start service</button><button data-s="done" disabled>4 · Complete</button></div></div>
-  <div class="grp"><b>Payment failure (booking is kept)</b><div class="btns"><button data-s="book-fail" disabled>Customer books (payment declined)</button><button data-s="retry-fail" disabled>Retry — declined again</button><button data-s="retry-ok" disabled>Retry — succeeds</button><button data-s="retry-cancel" disabled>Cancel held booking</button></div></div>
-  <div class="grp"><b>Failure &amp; exception scenarios</b><div class="btns"><button data-s="race" disabled>Two customers check out the same slot</button><button data-s="delay" disabled>Salon is running 15 min late</button><button data-s="cancel" disabled>Customer cancels</button><button data-s="noshow" disabled>Salon marks no-show</button></div></div>
+</div>
+<aside aria-label="Scenario runner">
+ <div class="card"><h2>Scenario runner</h2><p>Demo controls, outside the apps. One action changes all three. The pink button is the suggested next step.</p>
+  <div class="grp" role="group" aria-labelledby="g1"><h3 id="g1">Happy path</h3><div class="btns"><button type="button" data-s="book-ok" title="Customer books and the simulated payment succeeds" disabled>1 · Book and pay</button><button type="button" data-s="in" title="Salon checks the customer in" disabled>2 · Check in</button><button type="button" data-s="start" title="Salon starts the service" disabled>3 · Start service</button><button type="button" data-s="done" title="Salon completes the service" disabled>4 · Complete</button></div></div>
+  <div class="grp" role="group" aria-labelledby="g2"><h3 id="g2">Payment declined (booking is kept)</h3><div class="btns"><button type="button" data-s="book-fail" title="Customer books and the simulated payment is declined" disabled>Book, declined</button><button type="button" data-s="retry-fail" title="Customer retries and is declined again" disabled>Retry: declined</button><button type="button" data-s="retry-ok" title="Customer retries and the simulated payment succeeds" disabled>Retry: succeeds</button><button type="button" data-s="retry-cancel" title="Customer cancels the held booking" disabled>Cancel held</button></div></div>
+  <div class="grp" role="group" aria-labelledby="g3"><h3 id="g3">Exceptions</h3><div class="btns"><button type="button" data-s="race" title="Two customers confirm the same slot at the same moment" disabled>Same-slot race</button><button type="button" data-s="delay" title="Salon is running 15 minutes late" disabled>15 min late</button><button type="button" data-s="cancel" title="Customer cancels a confirmed booking" disabled>Customer cancels</button><button type="button" data-s="noshow" title="Salon marks a no-show" disabled>No-show</button></div></div>
  </div>
- <div class="card"><h3>What just happened</h3><p>Plain-language trace for the case study. Data is saved in this browser so the three screens stay in sync. Use “Reset demo data” to start over.</p><div id="log"></div></div>
-</div>
+ <div class="card" id="result" role="status" aria-atomic="true"><h2 id="r-title">Loading the three apps…</h2><span class="state" id="r-state">Please wait</span><p class="msg" id="r-msg"></p><dl id="r-diff"></dl></div>
+ <details class="card"><summary>History</summary><ul id="log"></ul></details>
+</aside>
+</main>
+<div class="toast" id="toast"><span id="t-msg"></span><button type="button" id="t-view">View apps</button></div>
 <script>
-const $=s=>document.querySelector(s),AS=['customer','seller','admin'];
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],AS=['customer','seller','admin'];
+const NAME={customer:'Customer',seller:'Salon',admin:'Admin'};
 const win=r=>$('#f-'+r).contentWindow, sim=r=>win(r).__sim;
-const log=(t,c='info')=>{const d=document.createElement('div');d.className=c;d.textContent=new Date().toLocaleTimeString()+'  '+t;$('#log').prepend(d)};
 async function api(as,method,path,body){const r=await fetch(path+(path.includes('?')?'&':'?')+'as='+as,{method,headers:{'content-type':'application/json'},body:body?JSON.stringify(body):undefined});return{status:r.status,json:await r.json().catch(()=>({}))}}
-const mq=matchMedia('(max-width:900px)');
-function setView(v){document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.v===v));document.querySelectorAll('.pane').forEach(p=>p.classList.toggle('on',p.dataset.p===v));sessionStorage.bbView=v}
-document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>setView(b.dataset.v));setView(sessionStorage.bbView||'customer');
-mq.addEventListener('change',()=>fit());
-function fit(){const f=$('#f-admin');if(mq.matches){f.style.transform='';f.style.height='';return}const w=$('#deskwrap').clientWidth-12,k=Math.min(1,w/1280);f.style.transform='scale('+k+')';f.style.height=(748/k)+'px'}addEventListener('resize',fit);
+const tabbed=matchMedia('(max-width:1239px)');
+function setView(v){$$('.tabs button').forEach(b=>{const on=b.dataset.v===v;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1;if(on)b.classList.remove('changed')});$$('.pane').forEach(p=>p.classList.toggle('on',p.dataset.p===v));sessionStorage.bbView=v;fit()}
+$$('.tabs button').forEach((b,i,all)=>{b.onclick=()=>setView(b.dataset.v);b.onkeydown=e=>{const step={ArrowRight:1,ArrowLeft:-1}[e.key];if(!step)return;e.preventDefault();const next=all[(i+step+all.length)%all.length];setView(next.dataset.v);next.focus()}});
+function roles(){$$('.pane').forEach(p=>{if(tabbed.matches){p.setAttribute('role','tabpanel');p.setAttribute('aria-labelledby','tab-'+p.dataset.p)}else{p.removeAttribute('role');p.setAttribute('aria-labelledby','h-'+p.dataset.p)}})}
+function fit(){const f=$('#f-admin');if(tabbed.matches){f.style.height='';return}const w=$('#deskwrap').clientWidth,k=Math.min(1,w/1280);f.style.transform='scale('+k+')';f.style.height=(748/k)+'px'}
+addEventListener('resize',fit);tabbed.addEventListener('change',()=>{roles();fit()});roles();setView(NAME[sessionStorage.bbView]?sessionStorage.bbView:'customer');
+
+/* Result panel. kind: ok, bad (declined or rejected), warn (nothing to do), info. */
+const STATE={ok:'✓ Done',bad:'✕ Declined',warn:'! Nothing changed',info:'Ready'};
+function show(kind,title,msg,diff,label){$('#result').dataset.kind=kind;$('#r-title').textContent=title;$('#r-state').textContent=label||STATE[kind];$('#r-msg').textContent=msg;
+ $('#r-diff').replaceChildren(...(diff||[]).map(([app,text])=>{const d=document.createElement('div'),t=document.createElement('dt'),v=document.createElement('dd');t.textContent=app;v.textContent=text;d.append(t,v);return d}))}
+function log(t){const li=document.createElement('li'),at=document.createElement('time');at.textContent=new Date().toLocaleTimeString();li.append(at,document.createTextNode(t));$('#log').prepend(li)}
+function suggest(id){$$('[data-s]').forEach(b=>b.classList.toggle('next',b.dataset.s===id))}
+const NEXT={'book-ok':'in','in':'start','start':'done','done':'book-fail','book-fail':'retry-fail','retry-fail':'retry-ok','retry-ok':'race','race':'delay','delay':'cancel','cancel':'noshow'};
+
+/* What each app holds, so the panel can report what really changed rather than what should have. */
+function snapshot(){const out={};for(const r of AS){out[r]=new Map();try{for(const b of sim(r).state().bookings)out[r].set(b.id,[b.status,b.payment&&'payment '+b.payment.replace(/^Payment /,'').toLowerCase(),b.delay&&'+'+b.delay+' min',b.payAttempts&&b.payAttempts>1&&'attempt '+b.payAttempts].filter(Boolean).join(', '))}catch(e){}}return out}
+function changes(before,after){return AS.map(r=>{const list=[];for(const [id,v] of after[r]){const was=before[r].get(id);if(was===undefined)list.push(id+' added: '+v);else if(was!==v)list.push(id+' now '+v)}for(const id of before[r].keys())if(!after[r].has(id))list.push(id+' removed');return{r,list}})}
+let marks;
+function mark(changed){clearTimeout(marks);$$('.pane,.tabs button').forEach(e=>e.classList.remove('changed'));for(const r of changed){$('#pane-'+r).classList.add('changed');if($('#tab-'+r).getAttribute('aria-selected')!=='true')$('#tab-'+r).classList.add('changed')}marks=setTimeout(()=>$$('.pane').forEach(e=>e.classList.remove('changed')),6000)}
 
 const SRC={customer:'app.html?as=customer',seller:'app.html?as=seller',admin:'admin.html?as=admin'};
-function connect(){AS.forEach(r=>$('#f-'+r).src=SRC[r]);fit();
- let n=0;const t=setInterval(()=>{n++;const ok=AS.every(r=>{try{return !!win(r).__sim}catch(e){return false}});
-  if(ok||n>60){clearInterval(t);document.querySelectorAll('[data-s]').forEach(b=>b.disabled=!ok);log(ok?'All three apps connected. Customer 2 is a hidden second shopper used for the checkout race.':'Apps did not finish loading — reload the page.',ok?'ok':'bad')}},250)}
-$('#reset').onclick=()=>{BB.reset();document.querySelectorAll('[data-s]').forEach(b=>b.disabled=true);$('#log').innerHTML='';log('Demo data reset to the starting state.','info');connect()};
+let busy=false,timer;
+function enable(on){$$('[data-s]').forEach(b=>b.disabled=!on)}
+function connect(message){clearInterval(timer);enable(false);AS.forEach(r=>$('#f-'+r).src='about:blank');AS.forEach(r=>$('#f-'+r).src=SRC[r]);fit();
+ let n=0;timer=setInterval(()=>{n++;const ok=AS.every(r=>{try{return !!win(r).__sim}catch(e){return false}});
+  if(!ok&&n<=60)return;clearInterval(timer);enable(ok);
+  if(ok){show('info',message||'All three apps are ready',message?'The demo is back to its starting bookings.':'Start with “1 · Book and pay”. Everything here is made-up data.');suggest('book-ok')}
+  else show('bad','The apps did not finish loading','Reload the page to try again.',[],'✕ Not loaded')},250)}
+$('#reset').onclick=()=>{BB.reset();$('#log').replaceChildren();$('#toast').classList.remove('show');mark([]);show('info','Resetting the demo…','',[],'Please wait');log('Demo data reset to the starting state.');connect('Demo data reset')};
 connect();
+
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
-const done=(m,ok=true)=>log(m,ok?'ok':'bad');
+const isId=x=>String(x).startsWith('BB-');
+const ok=m=>({kind:'ok',msg:m}), bad=(m,label)=>({kind:'bad',msg:m,label}), warn=(why,fix)=>({kind:'warn',msg:why+'. '+fix});
+const step=(id,fix,good)=>isId(id)?good(id):warn(id,fix);
+const ACTOR={'book-ok':['Customer books and pays','Customer app'],'in':['Salon checks the customer in','Salon app'],'start':['Salon starts the service','Salon app'],'done':['Salon completes the service','Salon app'],'book-fail':['Booking with a declined payment','Customer app'],'retry-fail':['Payment retry, declined again','Customer app'],'retry-ok':['Payment retry','Customer app'],'retry-cancel':['Held booking cancelled','Customer app'],'race':['Two customers, one slot','Two customer sessions'],'delay':['Salon is running late','Salon app'],'cancel':['Customer cancels','Customer app'],'noshow':['Salon marks a no-show','Salon app']};
+/* First open time that does not overlap an appointment the demo customer already has. */
+function freeSlot(svc){const mine=sim('customer').state().bookings.filter(b=>b.owner==='demo'&&['Confirmed','Requested','Payment pending','Checked in','In service'].includes(b.status));
+ for(let n=0;n<40;n++){const d=sim('customer').draft(n,svc);if(!d)break;if(!mine.some(b=>b.date===d.date&&d.start<b.end&&b.start<d.end))return n}return 0}
 const S={
- 'book-ok':async()=>{const id=sim('customer').book('success',0);done(String(id).startsWith('BB-')?'Customer paid (simulated) → booking '+id+' confirmed. Check the salon calendar and the admin ledger.':id,String(id).startsWith('BB-'))},
- 'book-fail':async()=>{const id=sim('customer').book('fail',1);done(String(id).startsWith('BB-')?'Payment declined (simulated). Booking '+id+' is KEPT as "Payment pending" and the time is held for 15 min; the salon has not been notified; the admin ledger shows a failed attempt (0 SAR).':id,String(id).startsWith('BB-'))},
- 'retry-fail':async()=>{const id=sim('customer').retry('fail');done(String(id).startsWith('BB-')?'Retry declined again for '+id+'. Still held, attempt count goes up.':id,String(id).startsWith('BB-'))},
- 'retry-ok':async()=>{const id=sim('customer').retry('success');done(String(id).startsWith('BB-')?'Retry succeeded for '+id+' → confirmed; the salon now receives the booking and the ledger records the authorization.':id,String(id).startsWith('BB-'))},
- 'retry-cancel':async()=>{const id=sim('customer').retry('cancel');done(String(id).startsWith('BB-')?'Held booking '+id+' cancelled; the slot is free again.':id,String(id).startsWith('BB-'))},
- 'in':async()=>{const codes={};for(const as of ['customer','customer2']){((await api(as,'GET','/api/state')).json.state||{bookings:[]}).bookings.forEach(b=>{if(b.code)codes[b.id]=b.code})};const cand=sim('seller').state().bookings.find(b=>b.status==='Confirmed'&&b.customer);const id=sim('seller').sellerStep('check',cand&&codes[cand.id]);done(String(id).startsWith('BB-')?'Salon checked in '+id+' → attendance recorded, payment stays authorised, customer sees "Checked in".':id,String(id).startsWith('BB-'))},
- 'start':async()=>{const id=sim('seller').sellerStep('start');done(String(id).startsWith('BB-')?id+' is now in service.':id,String(id).startsWith('BB-'))},
- 'done':async()=>{const id=sim('seller').sellerStep('complete');done(String(id).startsWith('BB-')?id+' completed and its payment taken (ledger row added); the customer can now leave a review.':id,String(id).startsWith('BB-'))},
- 'delay':async()=>{const id=sim('seller').sellerDelay(15);done(String(id).startsWith('BB-')?'Salon flagged a 15-minute delay on '+id+'; the customer is notified and the delay pushes back later slots.':id,String(id).startsWith('BB-'))},
- 'cancel':async()=>{const id=sim('customer').cancelLatest();done(String(id).startsWith('BB-')?'Customer cancelled '+id+'; the slot is released on the salon calendar and the ledger shows a release.':id,String(id).startsWith('BB-'))},
- 'noshow':async()=>{const id=sim('seller').sellerStep('noshow');done(String(id).startsWith('BB-')?'Salon marked '+id+' as a no-show; payment released per policy.':id,String(id).startsWith('BB-'))},
+ 'book-ok':async()=>step(sim('customer').book('success',freeSlot(0),0),'Reset the demo data to free up slots.',id=>ok('Booking '+id+' is confirmed. The payment is simulated, no money moved.')),
+ 'book-fail':async()=>step(sim('customer').book('fail',freeSlot(1),1),'Reset the demo data to free up slots.',id=>bad('Booking '+id+' is kept as “Payment pending” and the time is held for 15 minutes. It is not confirmed.','✕ Payment declined')),
+ 'retry-fail':async()=>step(sim('customer').retry('fail'),'Press “Book, declined” first.',id=>bad(id+' is still held. The customer can try again.','✕ Declined again')),
+ 'retry-ok':async()=>step(sim('customer').retry('success'),'Press “Book, declined” first.',id=>ok('The retry went through and '+id+' is confirmed (simulated payment).')),
+ 'retry-cancel':async()=>step(sim('customer').retry('cancel'),'Press “Book, declined” first.',id=>ok('Held booking '+id+' is cancelled and the time is free again.')),
+ 'in':async()=>{const codes={};for(const as of ['customer','customer2']){((await api(as,'GET','/api/state')).json.state||{bookings:[]}).bookings.forEach(b=>{if(b.code)codes[b.id]=b.code})};const cand=sim('seller').state().bookings.find(b=>b.status==='Confirmed'&&b.customer);return step(sim('seller').sellerStep('check',cand&&codes[cand.id]),'Press “1 · Book and pay” first.',id=>ok(id+' is checked in. The payment stays authorised.'))},
+ 'start':async()=>step(sim('seller').sellerStep('start'),'Press “2 · Check in” first.',id=>ok(id+' is now in service.')),
+ 'done':async()=>step(sim('seller').sellerStep('complete'),'Press “3 · Start service” first.',id=>ok(id+' is completed, its simulated payment is taken and the customer can leave a review.')),
+ 'delay':async()=>step(sim('seller').sellerDelay(15),'Press “1 · Book and pay” first.',id=>ok('A 15-minute delay is flagged on '+id+' and the customer is told.')),
+ 'cancel':async()=>step(sim('customer').cancelLatest(),'Press “1 · Book and pay” first.',id=>ok('Booking '+id+' is cancelled and the slot is released.')),
+ 'noshow':async()=>step(sim('seller').sellerStep('noshow'),'A no-show opens 15 minutes after a booking starts, by your device’s clock.',id=>ok(id+' is marked as a no-show and the payment is released.')),
  'race':async()=>{
   const a=sim('customer').draft(2,2);if(!a){done('No free slot to race for.',false);return}
   const s2=(await api('customer2','GET','/api/state')).json.state;const s1=sim('customer').state();
   const b1={...a,id:'BB-RACE'+Math.random().toString(36).slice(2,5).toUpperCase()},b2={...a,id:'BB-RACE'+Math.random().toString(36).slice(2,5).toUpperCase()};
   log('Both customers press "Confirm" for '+a.date+' at the same slot at the same moment…','info');
   const [r1,r2]=await Promise.all([api('customer','PUT','/api/state',{...s1,bookings:[b1,...s1.bookings]}),api('customer2','PUT','/api/state',{...s2,bookings:[b2,...s2.bookings]})]);
-  const won=x=>x.json.state&&x.json.state.bookings.some(b=>b.id===(x===r1?b1.id:b2.id)&&b.owner==='demo');
-  log('Customer 1: '+(won(r1)?'BOOKED':'rejected — '+(r1.json.errors||[])[0]),won(r1)?'ok':'bad');
-  log('Customer 2: '+(won(r2)?'BOOKED':'rejected — '+(r2.json.errors||[])[0]),won(r2)?'ok':'bad');
-  done(won(r1)!==won(r2)?'Exactly one checkout won. No double booking.':'UNEXPECTED: '+(won(r1)&&won(r2)?'both':'neither')+' succeeded.',won(r1)!==won(r2))}
+  const won=x=>!!(x.json.state&&x.json.state.bookings.some(b=>b.id===(x===r1?b1.id:b2.id)&&b.owner==='demo'));
+  const say=(n,x)=>'Customer '+n+(won(x)?' booked the slot.':' was rejected: '+((x.json.errors||[])[0]||'unknown reason'));
+  const summary=say(1,r1)+' '+say(2,r2);
+  return won(r1)!==won(r2)?{kind:'ok',msg:summary+' No double booking.',label:'✓ Exactly one booked'}:bad('Unexpected: '+(won(r1)?'both':'neither')+' succeeded. '+summary,'✕ Check failed')}
 };
-document.querySelectorAll('[data-s]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await S[b.dataset.s]()}catch(e){log('Error: '+e.message,'bad')}b.disabled=false});
+async function run(id){
+ if(busy)return;busy=true;$$('[data-s]').forEach(b=>b.setAttribute('aria-disabled','true'));
+ const [title,actor]=ACTOR[id];
+ try{const before=snapshot();const out=await S[id]();await wait(500);const all=changes(before,snapshot());const changed=all.filter(c=>c.list.length);
+  if(out.kind==='ok'&&!changed.length){out.kind='warn';out.msg='The apps show no change. '+out.msg}
+  const text=c=>c.list.length?c.list.slice(0,3).join('; ')+(c.list.length>3?' and '+(c.list.length-3)+' more':''):'No booking change';
+  const diff=out.kind==='warn'&&!changed.length?[]:changed.length&&all.every(c=>text(c)===text(all[0]))?[['All 3 apps',text(all[0])]]:all.map(c=>[NAME[c.r],text(c)]);
+  mark(changed.map(c=>c.r));show(out.kind,title,'Action in: '+actor+'. '+out.msg,diff,out.label);log(title+': '+out.msg);
+  if(out.kind!=='warn')suggest(NEXT[id]);
+  $('#t-msg').textContent=$('#r-state').textContent+': '+title;$('#toast').classList.add('show')}
+ catch(e){show('bad',title,'Something went wrong: '+e.message+'. Reset the demo data and try again.',[],'✕ Error');log(title+': error, '+e.message)}
+ finally{busy=false;$$('[data-s]').forEach(b=>b.removeAttribute('aria-disabled'))}
+}
+$$('[data-s]').forEach(b=>b.onclick=()=>run(b.dataset.s));
+$('#t-view').onclick=()=>{$('#toast').classList.remove('show');const first=$('.tabs button.changed');if(first)setView(first.dataset.v);$('.tabs').scrollIntoView()};
 </script></body></html>
