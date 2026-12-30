@@ -7,7 +7,7 @@ Four theme modes exist in `app.html`: `app-light`, `app-dark`, `admin-light`, `a
 ## Colour
 - Anchors (never change): purple 700 `#35006F`, magenta 500 `#F000D8`, ink `#140129`, white.
 - Pink-forward: magenta is the signature accent for selected chips, selected nav, checkboxes, time slots, progress and highlights. Purple is the primary action (buttons, links) and the header gradient.
-- Dark ink text on magenta fills (5.3:1). White on magenta fails (3.7:1). Magenta as text, links or focus rings uses `--bb-magenta-600` (4.9:1 on white).
+- White text and icons on magenta fills, by product choice (3.7:1: passes AA for icons and large text, not for small text). Magenta as text, links or focus rings uses `--bb-magenta-600` (4.9:1 on white).
 - Ramps are OKLCH: purple, magenta, pink-tinted neutrals (hue 330), plus success, warning, error and info.
 - Calendar: service category (hair, nails, skin, other) sets the card colour; appointment status (confirmed, delayed, in service, completed, cancelled) is a separate dot and label. Never colour a card by status.
 - One gradient set: header, hero, panel. Magenta is a late, low-weight stop.
