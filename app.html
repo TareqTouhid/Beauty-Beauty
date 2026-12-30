@@ -1143,7 +1143,7 @@ const BBLive = (function () {
       free: 'Free answers go through TensorPass to an AI provider that may use them to train its models.',
       own: 'Answers come from the AI account you connect.',
       heading: 'Beauty concierge (live AI)', intro: 'What can I help with?',
-      placeholder: 'A manicure under 100 SAR tomorrow…', failed: 'Live AI did not load. Showing the rules engine instead.',
+      placeholder: 'Ask about prices or times…', failed: 'Live AI did not load. Showing the rules engine instead.',
       ideas: ['A manicure under 100 SAR tomorrow', 'What is the cancellation policy?', 'When is my next appointment?'],
       tools: { search_services: 'Searching the catalogue', check_availability: 'Checking open times', my_next_appointment: 'Reading your appointment', salon_policies: 'Reading the policy' },
     },
@@ -1154,7 +1154,7 @@ const BBLive = (function () {
       free: 'تمر الإجابات المجانية عبر TensorPass إلى مزود ذكاء اصطناعي قد يستخدمها لتدريب نماذجه.',
       own: 'تأتي الإجابات من حساب الذكاء الاصطناعي الذي تربطه.',
       heading: 'مساعد الجمال (ذكاء اصطناعي)', intro: 'بماذا أساعدك؟',
-      placeholder: 'مانيكير بأقل من ١٠٠ ريال غدًا…', failed: 'تعذر تحميل الذكاء الاصطناعي. نعرض محرك القواعد.',
+      placeholder: 'اسأل عن الأسعار أو المواعيد…', failed: 'تعذر تحميل الذكاء الاصطناعي. نعرض محرك القواعد.',
       ideas: ['مانيكير بأقل من 100 ريال غدًا', 'ما هي سياسة الإلغاء؟', 'متى موعدي القادم؟'],
       tools: { search_services: 'البحث في الكتالوج', check_availability: 'فحص المواعيد المتاحة', my_next_appointment: 'قراءة موعدك', salon_policies: 'قراءة السياسة' },
     },
@@ -1301,7 +1301,7 @@ const BBLive = (function () {
   style.textContent = '.bb-live-switch{display:flex;gap:8px;margin:12px 0}'
     // The title takes one line here, so the chat and its input fit above the bottom bar on a phone.
     + '.bb-live-hero h1{font-size:22px}'
-    + '#bb-live aiconnect-chat{display:block;height:clamp(360px,calc(100dvh - 292px),640px);color-scheme:light;--aic-font:Manrope,system-ui,sans-serif;--aic-ink:var(--bb-ink);--aic-surface:var(--bb-surface-card);--aic-border:var(--bb-border-subtle);--aic-accent:var(--bb-action-primary);--aic-accent-ink:var(--bb-text-on-brand)}'
+    + '#bb-live aiconnect-chat{display:block;--aic-inline-height:clamp(360px,calc(100dvh - 292px),640px);color-scheme:light;--aic-font:Manrope,system-ui,sans-serif;--aic-ink:var(--bb-ink);--aic-surface:var(--bb-surface-card);--aic-border:var(--bb-border-subtle);--aic-accent:var(--bb-action-primary);--aic-accent-ink:var(--bb-text-on-brand)}'
     + '.bb-live-note{font-size:12px;line-height:1.5}';
   document.head.appendChild(style);
 
