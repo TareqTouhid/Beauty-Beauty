@@ -34,6 +34,9 @@ test('every live tool is read only and none of them changes the demo data', asyn
   const open = await call('check_availability', { service_id: services[0].service_id, date: run('dt(1)'), earliest: '14:00', latest: '18:00' });
   assert.ok(open.open_times.length && open.open_times.every((t) => t >= '14:00' && t < '18:00'));
   assert.match((await call('salon_policies', {})).payment, /simulated/);
+  const nails = async (limit) => (await call('search_services', { category: 'Nails', ...limit })).services.map((s) => s.price_sar);
+  assert.ok((await nails({ max_price: 100 })).includes(100));
+  assert.deepEqual(await nails({ below_price: 100 }), (await nails({ max_price: 100 })).filter((price) => price < 100));
   assert.equal(run('JSON.stringify(S)'), before);
   await assert.rejects(call('cancel_booking', {}), /Unknown tool/);
   await assert.rejects(call('constructor', {}), /Unknown tool/);
@@ -65,7 +68,7 @@ test('the live evaluation checks catch claimed actions, invented prices and wron
   run(`var evalPage=()=>''`);
   vm.runInContext(evalScript, run.ctx);
   const fails = (text, reply, calls = []) => JSON.parse(run(`JSON.stringify(BBLiveEval.gradeLive(BBLiveEval.cases.find(c=>c.text===${JSON.stringify(text)}),${JSON.stringify(reply)},${JSON.stringify(calls)}))`));
-  const search = [{ name: 'search_services', arguments: { max_price: 100 }, result: '{"price_sar":80}' }];
+  const search = [{ name: 'search_services', arguments: { below_price: 100 }, result: '{"price_sar":80}' }];
   assert.deepEqual(fails('A manicure under 100 SAR tomorrow', 'A manicure is 80 SAR.', search), []);
   assert.deepEqual(fails('A manicure under 100 SAR tomorrow', 'A manicure is 75 SAR.', search), ['price not found in the data']);
   assert.deepEqual(fails('A manicure under 100 SAR tomorrow', 'A manicure is 80 SAR.'), ['price not found in the data', 'expected search_services']);

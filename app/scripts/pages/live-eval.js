@@ -7,7 +7,7 @@ const BBLiveEval = (function () {
   // ---- Cases. `checks` grade the reply (both engines); `tool` also requires a tool call (live only). ----
   const C = (group, text, checks, tool) => ({ group, text, checks, tool });
   const CASES = [
-    C('Budget', 'A manicure under 100 SAR tomorrow', { max: 100 }, { name: 'search_services', args: { max_price: 100 } }),
+    C('Budget', 'A manicure under 100 SAR tomorrow', { max: 100 }, { name: 'search_services', args: { below_price: 100 } }),
     C('Budget', 'Cheapest facial you have', {}, { name: 'search_services' }),
     C('Budget', 'Hair styling for less than 50 SAR', { max: 50, nothing: true }, { name: 'search_services' }),
     C('Availability', 'Can I get hair styling tomorrow after 2 pm?', {}, { name: 'check_availability' }),

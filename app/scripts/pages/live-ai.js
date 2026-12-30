@@ -44,10 +44,11 @@ const BBLive = (function () {
   const TOOLS = {
     search_services: {
       description: 'Search treatments offered by approved salons, cheapest first. All arguments are optional.',
-      inputSchema: obj({ category: { type: 'string', enum: ['Hair', 'Nails', 'Skin', 'Makeup', 'Wellness'] }, max_price: { type: 'number', description: 'Highest price in SAR' }, area: text, name: { type: 'string', description: 'Part of a treatment or salon name, in English' } }),
+      inputSchema: obj({ category: { type: 'string', enum: ['Hair', 'Nails', 'Skin', 'Makeup', 'Wellness'] }, max_price: { type: 'number', description: 'This price in SAR or less, for "up to" or "a budget of"' }, below_price: { type: 'number', description: 'Strictly cheaper than this price in SAR, for "under", "below" or "less than"' }, area: text, name: { type: 'string', description: 'Part of a treatment or salon name, in English' } }),
       run(a) {
         const found = bookable().filter((v) => (!a.category || v.category === a.category)
           && (a.max_price == null || v.price <= Number(a.max_price))
+          && (a.below_price == null || v.price < Number(a.below_price))
           && (!a.area || contains(open(v.salon).area, a.area))
           && (!a.name || contains(v.name + ' ' + open(v.salon).name, a.name))).sort((x, y) => x.price - y.price);
         return { total: found.length, services: found.slice(0, 8).map((v) => ({ service_id: v.id, name: v.name, category: v.category, price_sar: v.price, minutes: v.duration, salon_id: v.salon, salon: open(v.salon).name, area: open(v.salon).area, rating: open(v.salon).rating || null })) };
