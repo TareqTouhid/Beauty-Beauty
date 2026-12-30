@@ -103,7 +103,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | CA-E8 | Receipts and history | Existing | Receipt with items, coupon and money records |
 | CA-E9 | Checkout interruptions | Existing | The checkout draft is kept in the browser across reloads and offered again; the time is checked again and nothing is reserved (tested) |
 | CA-F1 | Upcoming and past list | Existing | Upcoming and past lists (tested) |
-| CA-F2 | Appointment details | Existing | Status, payment, timeline, code |
+| CA-F2 | Appointment details | Existing | Full page with its own address; actions per state (appointment-states.md) |
 | CA-F3 | Cancel | Existing | Server enforces window and fee; salon cancellations are free |
 | CA-F4 | Reschedule | Partial | Customer can move; salon can move with a reason and the customer may cancel free |
 | CA-F5 | Track progress | Existing | Live timeline and delays |
