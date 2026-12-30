@@ -15,7 +15,7 @@ const BBLive = (function () {
       note: 'AI-assisted and can be wrong. It can look things up but cannot book, change or pay. All data here is made up and payments are simulated. Do not type personal or medical details.',
       free: 'Free answers go through TensorPass to an AI provider that may use them to train its models.',
       own: 'Answers come from the AI account you connect.',
-      heading: 'Beauty concierge (live AI)', intro: 'Ask about treatments, open times, prices or policies, in English or Arabic.',
+      heading: 'Beauty concierge (live AI)', intro: 'What can I help with?',
       placeholder: 'A manicure under 100 SAR tomorrow…', failed: 'Live AI did not load. Showing the rules engine instead.',
       ideas: ['A manicure under 100 SAR tomorrow', 'What is the cancellation policy?', 'When is my next appointment?'],
       tools: { search_services: 'Searching the catalogue', check_availability: 'Checking open times', my_next_appointment: 'Reading your appointment', salon_policies: 'Reading the policy' },
@@ -26,7 +26,7 @@ const BBLive = (function () {
       note: 'إجابات بمساعدة الذكاء الاصطناعي وقد تخطئ. يمكنه البحث فقط ولا يمكنه الحجز أو التعديل أو الدفع. كل البيانات هنا تجريبية والدفع محاكاة. لا تكتب معلومات شخصية أو طبية.',
       free: 'تمر الإجابات المجانية عبر TensorPass إلى مزود ذكاء اصطناعي قد يستخدمها لتدريب نماذجه.',
       own: 'تأتي الإجابات من حساب الذكاء الاصطناعي الذي تربطه.',
-      heading: 'مساعد الجمال (ذكاء اصطناعي)', intro: 'اسأل عن الخدمات والمواعيد والأسعار والسياسات بالعربية أو الإنجليزية.',
+      heading: 'مساعد الجمال (ذكاء اصطناعي)', intro: 'بماذا أساعدك؟',
       placeholder: 'مانيكير بأقل من ١٠٠ ريال غدًا…', failed: 'تعذر تحميل الذكاء الاصطناعي. نعرض محرك القواعد.',
       ideas: ['مانيكير بأقل من 100 ريال غدًا', 'ما هي سياسة الإلغاء؟', 'متى موعدي القادم؟'],
       tools: { search_services: 'البحث في الكتالوج', check_availability: 'فحص المواعيد المتاحة', my_next_appointment: 'قراءة موعدك', salon_policies: 'قراءة السياسة' },
@@ -128,7 +128,7 @@ const BBLive = (function () {
     if (S.concierge?.enabled === false) return rulesPage();
     if (mode === 'rules') return rulesPage().replace('<section class="section booking-layout">', () => switcher() + '<section class="section booking-layout">');
     const t = words();
-    return `<div class="hero-mini" style="background:radial-gradient(ellipse at 80% 70%,#b11db2,transparent 70%),linear-gradient(145deg,#140129,#35006f 65%,#8b1a7d)"><h1>${t.title}</h1></div>${switcher()}<section class="section stack"><div id="bb-live"></div><p class="card bb-live-note">${t.note} ${cfg.siteKey ? t.free : t.own}</p></section>`;
+    return `<div class="hero-mini bb-live-hero" style="background:radial-gradient(ellipse at 80% 70%,#b11db2,transparent 70%),linear-gradient(145deg,#140129,#35006f 65%,#8b1a7d)"><h1>${t.title.replace('<br>', ' ')}</h1></div>${switcher()}<section class="section stack"><div id="bb-live"></div><p class="card bb-live-note">${t.note} ${cfg.siteKey ? t.free : t.own}</p></section>`;
   };
 
   function load() {
@@ -172,7 +172,9 @@ const BBLive = (function () {
 
   const style = document.createElement('style');
   style.textContent = '.bb-live-switch{display:flex;gap:8px;margin:12px 0}'
-    + '#bb-live aiconnect-chat{display:block;height:min(560px,70vh);color-scheme:light;--aic-font:Manrope,system-ui,sans-serif;--aic-ink:var(--bb-ink);--aic-surface:var(--bb-surface-card);--aic-border:var(--bb-border-subtle);--aic-accent:var(--bb-action-primary);--aic-accent-ink:var(--bb-text-on-brand)}'
+    // The title takes one line here, so the chat and its input fit above the bottom bar on a phone.
+    + '.bb-live-hero h1{font-size:22px}'
+    + '#bb-live aiconnect-chat{display:block;height:clamp(360px,calc(100dvh - 292px),640px);color-scheme:light;--aic-font:Manrope,system-ui,sans-serif;--aic-ink:var(--bb-ink);--aic-surface:var(--bb-surface-card);--aic-border:var(--bb-border-subtle);--aic-accent:var(--bb-action-primary);--aic-accent-ink:var(--bb-text-on-brand)}'
     + '.bb-live-note{font-size:12px;line-height:1.5}';
   document.head.appendChild(style);
 
