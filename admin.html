@@ -1279,7 +1279,16 @@ const BBLive = (function () {
     set('suggestions', t.ideas); set('tool-labels', t.tools); set('credit', '');
     chat.tools = tools;
     slot.appendChild(chat);
-    load().catch(() => { show('rules'); toast(t.failed); });
+    load().then(() => alignIntro(chat)).catch(() => { show('rules'); toast(t.failed); });
+  }
+
+  // The widget centres its small print under a left-aligned title. It has no styling hook for that,
+  // so the rule goes inside its shadow root.
+  function alignIntro(chat) {
+    if (!chat.shadowRoot) return;
+    const style = document.createElement('style');
+    style.textContent = '.aic-free-intro,.aic-choice-after{margin-inline:0;justify-items:start;text-align:start;text-wrap:pretty}';
+    chat.shadowRoot.appendChild(style);
   }
 
   // A redraw would remove the chat and cut off an answer in progress, so keep the page while the chat is on it.
