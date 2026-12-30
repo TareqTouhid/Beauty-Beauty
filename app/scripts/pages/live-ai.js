@@ -4,6 +4,8 @@
 // The app served by server.js does not load this: its content security policy blocks outside scripts.
 const BBLive = (function () {
   const cfg = window.__BB_AI;
+  // A TensorPass site key works on one domain, so a copy of the demo on another host brings its own.
+  cfg.siteKey = cfg.siteKeysByHost?.[globalThis.location?.hostname] || cfg.siteKey;
   const rulesPage = conciergePage, baseRender = render;
   let mode = 'rules', drawn = null, loading = null;
   try { if (sessionStorage.getItem('bb-concierge') === 'live') mode = 'live'; } catch (e) {}

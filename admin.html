@@ -1125,12 +1125,14 @@ const AR={"Sign in": "تسجيل الدخول", "Sign in to book": "سجّل ا�
 </script>
 <script>(function(){var lp=(typeof page!=='undefined'?page:null),_r=window.render;if(typeof _r!=='function')return;window.render=function(){var r=_r.apply(this,arguments);try{if(typeof page!=='undefined'&&page!==lp){if(lp!==null){var sh=document.querySelector('#app .shell');if(sh){sh.classList.add('enter');setTimeout(function(){sh.classList.remove('enter')},400)}}lp=page}}catch(e){}return r}})();
 (function(){var d=null;document.addEventListener('pointerdown',function(e){if(e.pointerType==='touch')return;var el=e.target.closest&&e.target.closest('.categories,.days');if(!el)return;d={el:el,x:e.clientX,l:el.scrollLeft,m:false}});document.addEventListener('pointermove',function(e){if(!d)return;var dx=e.clientX-d.x;if(Math.abs(dx)>4){d.m=true;d.el.classList.add('dragging')}if(d.m)d.el.scrollLeft=d.l-dx});document.addEventListener('pointerup',function(){if(d&&d.m){var el=d.el;var stop=function(ev){ev.stopPropagation();ev.preventDefault()};el.addEventListener('click',stop,{capture:true,once:true});setTimeout(function(){el.removeEventListener('click',stop,true)},0);el.classList.remove('dragging')}d=null})})();
-</script><script>window.__BB_AI={"siteKey":"tpk_F2ls0XyEjSMWgs1ZQRodhtEK","src":"https://cdn.jsdelivr.net/npm/@tensorpass/aiconnect-elements@0.1.30/dist/aiconnect-elements.js","integrity":"sha384-2+P6TzHBaHBA+cIcpH5zj3y/kTGzgPdmmQPHA91wvGhzfxCe4BZ17VMeI4o/jNnE"}</script><script>// Pages demo only: an optional "Live AI" mode for the Concierge, using TensorPass AI Connect
+</script><script>window.__BB_AI={"siteKey":"tpk_F2ls0XyEjSMWgs1ZQRodhtEK","siteKeysByHost":{"beauty-beauty-demo.vercel.app":"tpk_Ppr78LCaL0jkn1-9-sXA-EFE"},"src":"https://cdn.jsdelivr.net/npm/@tensorpass/aiconnect-elements@0.1.30/dist/aiconnect-elements.js","integrity":"sha384-2+P6TzHBaHBA+cIcpH5zj3y/kTGzgPdmmQPHA91wvGhzfxCe4BZ17VMeI4o/jNnE"}</script><script>// Pages demo only: an optional "Live AI" mode for the Concierge, using TensorPass AI Connect
 // (https://github.com/tensorpass/aiconnect). The model runs on the visitor's own AI account and can only
 // call the read-only tools below. The rules engine stays the default and the fallback.
 // The app served by server.js does not load this: its content security policy blocks outside scripts.
 const BBLive = (function () {
   const cfg = window.__BB_AI;
+  // A TensorPass site key works on one domain, so a copy of the demo on another host brings its own.
+  cfg.siteKey = cfg.siteKeysByHost?.[globalThis.location?.hostname] || cfg.siteKey;
   const rulesPage = conciergePage, baseRender = render;
   let mode = 'rules', drawn = null, loading = null;
   try { if (sessionStorage.getItem('bb-concierge') === 'live') mode = 'live'; } catch (e) {}

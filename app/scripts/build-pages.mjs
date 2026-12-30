@@ -22,10 +22,10 @@ const AI_CONNECT = {
 };
 
 function liveAi(kind) {
-  const { siteKey = '' } = JSON.parse(read('scripts/pages/aiconnect.json'));
-  // The site key is public and starts with tpk_. Anything else may be a secret, which must not be published.
-  if (siteKey && !/^tpk_[\w-]+$/.test(siteKey)) throw new Error('build-pages: siteKey in aiconnect.json must be a public TensorPass key (tpk_...)');
-  return `<script>window.__BB_AI=${JSON.stringify({ siteKey, ...AI_CONNECT })}</script><script>${read('scripts/pages/live-ai.js')}</script>`
+  const { siteKey = '', siteKeysByHost = {} } = JSON.parse(read('scripts/pages/aiconnect.json'));
+  // Site keys are public and start with tpk_. Anything else may be a secret, which must not be published.
+  if ([siteKey, ...Object.values(siteKeysByHost)].some((k) => k && !/^tpk_[\w-]+$/.test(k))) throw new Error('build-pages: siteKey in aiconnect.json must be a public TensorPass key (tpk_...)');
+  return `<script>window.__BB_AI=${JSON.stringify({ siteKey, siteKeysByHost, ...AI_CONNECT })}</script><script>${read('scripts/pages/live-ai.js')}</script>`
     + (kind === 'admin' ? `<script>${read('scripts/pages/live-eval.js')}</script>` : '');
 }
 

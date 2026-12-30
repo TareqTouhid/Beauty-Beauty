@@ -1,1 +1,4 @@
-{ "siteKey": "tpk_F2ls0XyEjSMWgs1ZQRodhtEK" }
+{
+  "siteKey": "tpk_F2ls0XyEjSMWgs1ZQRodhtEK",
+  "siteKeysByHost": {"beauty-beauty-demo.vercel.app": "tpk_Ppr78LCaL0jkn1-9-sXA-EFE"}
+}

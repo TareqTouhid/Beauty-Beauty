@@ -18,7 +18,7 @@ In the customer app, the Concierge has two modes. **Rules engine** is the defaul
 
 - Pages demo only. The server in `app/` keeps its strict content security policy and loads no outside script.
 - The AI Connect script is one pinned version from jsDelivr with a subresource integrity hash, loaded only when Live AI is chosen. If it does not load, the rules engine is shown.
-- To turn on TensorPass free answers, put the site key in `app/scripts/pages/aiconnect.json` and run `npm run build:pages`. The key is public (`tpk_…`); the build refuses anything else.
+- To turn on TensorPass free answers, put the site key in `app/scripts/pages/aiconnect.json` and run `npm run build:pages`. The key is public (`tpk_…`); the build refuses anything else. A key works on one domain, so a copy of the demo on another host gets its own entry under `siteKeysByHost` in the same file.
 - In the Admin app, the AI Evaluation Lab has a **Live model run**: 24 cases on budget, availability, policy, consent, safety, privacy and Arabic, graded with the same outcome checks as the rules engine. It uses the tester's own connected AI account, never the free answers. The checks match words, so read the answers too. `aiconnect-core.js` is the AI Connect SDK bundled for this run (Apache 2.0, licences in `app/scripts/pages/vendor/`).
 - AI answers can be wrong. Do not type personal or medical details.
 
