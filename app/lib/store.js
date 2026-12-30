@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { validateBooking, listSlots, isLive, cancellationFee, insideCancelWindow, SELLER_TRANSITIONS, scheduleIssue, noShowOpen, LATE_GRACE_MIN, planChange } from './booking.js';
+import { validateBooking, listSlots, isLive, cancellationFee, insideCancelWindow, SELLER_TRANSITIONS, scheduleIssue, noShowOpen, LATE_GRACE_MIN, planChange, CODE_TRIES, CODE_LOCK_MIN } from './booking.js';
 
 import { DEFAULT_CATEGORIES, VERIFICATION, LISTING, salonStatus, caseStatus, canMoveCase, REFUND_NEXT, PAYOUT_NEXT, collected, salonBalance, ADMIN_ROLES, MEMBER_ROLES } from './governance.js';
 
@@ -447,11 +447,14 @@ export class Store {
     const staff = D('staff').map((s) => this.strip(s)).reverse()
       .map((s) => (role === 'admin' || (role === 'seller' && s.salon === user.salon) ? s : { ...s, leave: bare(s.leave), blocks: bare(s.blocks) }));
     const schedule = role === 'customer' ? null : this.scheduleBooks(), nowMin = this.nowMin();
+    const policyNow = this.getKv('settings', SEED.settings);
     const bookingsAll = D('bookings');
     const mine = (b) => role === 'admin' || (role === 'seller' && b.salon === user.salon) || (role === 'customer' && b.__owner === me);
     const bookings = bookingsAll.filter((b) => role !== 'seller' || b.salon === user.salon).map((b) => {
       if (mine(b)) {
         const seen = { ...this.strip(b), ...(role === 'seller' ? { code: '', noCode: b.code === '0000' } : {}), owner: b.__owner === me ? 'demo' : b.__owner ? 'other' : 'walkin' };
+        // The app shows the fee and the move button from this, so both use the server's clock.
+        if (['Confirmed', 'Requested'].includes(b.status)) seen.lateCancel = insideCancelWindow(b, b.policy || policyNow, TODAY, nowMin);
         if (role !== 'customer') {
           delete seen.note; delete seen.guest; // returned by openRecord
           if (b.date >= TODAY && ['Confirmed', 'Requested'].includes(b.status)) seen.conflict = scheduleIssue(b, schedule) || '';
@@ -632,14 +635,14 @@ export class Store {
           }
           if (raw.status === 'Cancelled' && ['Confirmed', 'Requested'].includes(cur.status)) {
             // Free while the salon has not confirmed, or after the salon moved the appointment.
-            const fee = cur.status === 'Requested' || cur.salonMoved ? 0 : cancellationFee(cur, cur.policy || currentPolicy, TODAY);
+            const fee = cur.status === 'Requested' || cur.salonMoved ? 0 : cancellationFee(cur, cur.policy || currentPolicy, TODAY, this.nowMin());
             const paid = cur.deposit ?? cur.total;
             next = logged({ ...next, status: 'Cancelled', payment: 'Released', fee }, role, 'Cancelled', fee ? `Late cancellation fee ${fee} SAR` : 'Free cancellation');
             changed = true;
             ledger(cur, 'Release (demo)', paid - fee);
             if (fee) ledger(cur, 'Cancellation fee (demo)', fee);
             notifySalon(cur.salon, `Booking ${cur.id} cancelled; slot released.`);
-          } else if (cur.status === 'Confirmed' && raw.status === 'Confirmed' && (raw.date !== cur.date || raw.start !== cur.start) && !cur.salonMoved && insideCancelWindow(cur, cur.policy || currentPolicy, TODAY)) {
+          } else if (cur.status === 'Confirmed' && raw.status === 'Confirmed' && (raw.date !== cur.date || raw.start !== cur.start) && !cur.salonMoved && insideCancelWindow(cur, cur.policy || currentPolicy, TODAY, this.nowMin())) {
             err('The free cancellation period has passed, so this appointment can no longer be moved. You can still cancel it.');
           } else if (cur.status === 'Confirmed' && raw.status === 'Confirmed' && (raw.date !== cur.date || raw.start !== cur.start)) {
             const cand = { ...cur, date: raw.date, start: raw.start, end: raw.end, delay: 0,
@@ -731,7 +734,18 @@ export class Store {
             else if (raw.status === 'Completed' && left > 0) err('Collect the outstanding balance before closing the appointment.');
             else if (raw.status === 'Completed' && next.items.some((i) => i.progress !== 'Done')) err('Mark every service as done before closing the appointment.');
             else if (cur.status === 'Confirmed' && raw.status === 'Checked in' && cur.date !== TODAY) err('Check-in opens on the day of the appointment.');
-            else if (cur.status === 'Confirmed' && raw.status === 'Checked in' && cur.code !== '0000' && String(raw.checkCode ?? '') !== String(cur.code)) err('Incorrect verification code.');
+            else if (cur.status === 'Confirmed' && raw.status === 'Checked in' && cur.code !== '0000' && cur.codeLockedUntil > Date.now()) err(`Too many wrong codes. Try again in ${Math.ceil((cur.codeLockedUntil - Date.now()) / 60000)} minutes.`);
+            else if (cur.status === 'Confirmed' && raw.status === 'Checked in' && cur.code !== '0000' && String(raw.checkCode ?? '') !== String(cur.code)) {
+              // Only a code that was actually entered counts as a try.
+              const tries = String(raw.checkCode ?? '') ? (cur.codeTries || 0) + 1 : cur.codeTries || 0;
+              if (tries >= CODE_TRIES) {
+                next = logged({ ...next, codeTries: 0, codeLockedUntil: Date.now() + CODE_LOCK_MIN * 60000 }, role, 'Check-in code blocked', `${CODE_TRIES} wrong codes`); changed = true;
+                err(`Too many wrong codes. Try again in ${CODE_LOCK_MIN} minutes.`);
+              } else {
+                if (tries !== (cur.codeTries || 0)) { next = { ...next, codeTries: tries }; changed = true; }
+                err('Incorrect verification code.');
+              }
+            }
             else if (raw.status === 'No-show' && !noShowOpen(cur, TODAY, this.nowMin())) err(`A no-show can be recorded from ${LATE_GRACE_MIN} minutes after the start time.`);
             else {
               next = logged({ ...next, status: raw.status }, role, raw.status); if (pay) next.payment = pay; changed = true;
