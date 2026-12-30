@@ -260,3 +260,6 @@ html body.benchmark-mobile .shell:not(:has(>.hero-mini)) > .section:first-child 
 .appt-group .grow small { font-size: 12px; color: var(--text-secondary); }
 .appt-group[aria-expanded="true"] .chev { transform: rotate(225deg); }
 .admin .appt-page .backbtn { color: var(--bb-ink); background: var(--bg-surface); border: 1px solid var(--bb-border-subtle); }
+/* keep the dark header behind the page title so it stays readable */
+.benchmark-mobile #app#app:has(.appt-page) { background: linear-gradient(180deg, var(--bb-ink) 0px, var(--bb-purple-700) 68px, var(--bb-purple-700) 185px, var(--bb-purple-200) 240px, var(--bb-neutral-100) 300px) no-repeat var(--bb-neutral-100); background-size: 100% 300px; }
+.benchmark-mobile .appt-page h1 { color: var(--bb-neutral-0); }
