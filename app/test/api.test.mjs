@@ -76,17 +76,17 @@ test('seller can advance own bookings with valid transitions only; sees no other
   assert.ok(r.json.errors.length); assert.equal(r.json.state.bookings.find((x) => x.id === b.id).status, 'Confirmed');
   assert.equal(b.code, '', 'seller never receives the verification code');
   b.status = 'Checked in';
-  r = await s.put(S);
+  r = await onDay(b.date, () => s.put(S));
   assert.ok(r.json.errors.some((e) => /verification code/i.test(e)), 'check-in without code is rejected');
   assert.equal(r.json.state.bookings.find((x) => x.id === b.id).status, 'Confirmed');
   b.checkCode = '0000';
-  r = await s.put(S);
+  r = await onDay(b.date, () => s.put(S));
   assert.equal(r.json.state.bookings.find((x) => x.id === b.id).status, 'Confirmed', 'wrong code rejected');
   const c = await login(['customer','beautybeauty.test'].join('@')); const cs = await c.get();
   const mine = cs.bookings.find((x) => x.id === b.id);
   assert.ok(mine && mine.code, 'owning customer can see the code');
   b.checkCode = mine.code;
-  r = await s.put(S);
+  r = await onDay(b.date, () => s.put(S));
   const upd = r.json.state.bookings.find((x) => x.id === b.id);
   assert.equal(upd.status, 'Checked in'); assert.equal(upd.payment, 'Authorized', 'check-in is attendance only');
   assert.ok(!r.json.state.ledger.some((l) => l.booking === b.id && /^Capture/.test(l.type)));
@@ -299,7 +299,8 @@ test('opening hours are enforced and a deposit booking cannot close with money o
   const code = r.json.state.bookings.find((x) => x.id === b.id).code;
   S = await s.get();
   const set = async (patch) => { const x = await s.put({ ...S, bookings: S.bookings.map((v) => (v.id === b.id ? { ...v, ...patch } : v)) }); S = x.json.state; return x.json.errors; };
-  assert.deepEqual(await set({ status: 'Checked in', checkCode: code }), []);
+  assert.ok((await set({ status: 'Checked in', checkCode: code })).some((e) => /day of the appointment/.test(e)), 'not before the day');
+  assert.deepEqual(await onDay(b.date, () => set({ status: 'Checked in', checkCode: code })), []);
   assert.deepEqual(await set({ status: 'In service' }), []);
   assert.deepEqual(await set({ items: S.bookings.find((v) => v.id === b.id).items.map((i) => ({ ...i, progress: 'Done' })) }), []);
   assert.ok((await set({ status: 'Completed' })).some((e) => /outstanding/.test(e)));
@@ -430,6 +431,12 @@ test('platform correction, account disable, booking rules and featured salons', 
   assert.equal(after.status, 401);
 });
 /** Books one or more back-to-back hair services for the demo customer and returns the server's answer. */
+/** Runs one step with the server's clock on that day: check-in opens only on the appointment day. */
+async function onDay(date, step) {
+  const usual = process.env.BB_TODAY;
+  process.env.BB_TODAY = date;
+  try { return await step(); } finally { process.env.BB_TODAY = usual; }
+}
 async function book(date, starts, over = {}) {
   const c = await login(['customer','beautybeauty.test'].join('@')); const C = await c.get();
   const items = starts.map((start) => ({ service: 'h1-s1', name: 'Hair styling', staff: 's1a', start, end: start + 45, price: 120, resource: 'Hair' }));
@@ -462,7 +469,7 @@ test('each service line is started and finished before a multi-service visit clo
   const s = await salonSession();
   const mine = () => s.state().bookings.find((x) => x.id === b.id);
   const line = (k, progress) => s.set(b.id, { items: mine().items.map((i, n) => (n === k ? { ...i, progress } : i)) });
-  assert.deepEqual(await s.set(b.id, { status: 'Checked in', checkCode: code }), []);
+  assert.deepEqual(await onDay(b.date, () => s.set(b.id, { status: 'Checked in', checkCode: code })), []);
   assert.ok((await line(0, 'Done')).some((e) => /waiting to in service/.test(e)), 'no skipping steps');
   assert.deepEqual(await line(0, 'In service'), []);
   assert.equal(mine().status, 'In service');
@@ -477,7 +484,7 @@ test('commission owed stays at the rate agreed when the booking was made', async
   const a = await login('admin@beautybeauty.test');
   const { b, code } = await book('2027-04-07', [hm(10)]);
   const s = await salonSession();
-  await s.set(b.id, { status: 'Checked in', checkCode: code });
+  await onDay(b.date, () => s.set(b.id, { status: 'Checked in', checkCode: code }));
   await s.set(b.id, { status: 'In service' });
   await s.set(b.id, { items: s.state().bookings.find((x) => x.id === b.id).items.map((i) => ({ ...i, progress: 'Done' })) });
   assert.deepEqual(await s.set(b.id, { status: 'Completed', capture: true }), []);
@@ -889,7 +896,7 @@ test('starting a visit starts a service, and it closes only once that service is
   const { b, code } = await book('2027-05-26', [hm(14)]);
   const s = await salonSession();
   const mine = () => s.state().bookings.find((x) => x.id === b.id);
-  await s.set(b.id, { status: 'Checked in', checkCode: code });
+  await onDay(b.date, () => s.set(b.id, { status: 'Checked in', checkCode: code }));
   await s.set(b.id, { status: 'In service' });
   assert.equal(mine().items[0].progress, 'In service');
   assert.ok((await s.set(b.id, { status: 'Completed', capture: true })).some((e) => /done/.test(e)));
@@ -901,7 +908,7 @@ test('the salon can cancel a checked-in visit before it starts, and money taken 
   const { b, code, errors } = await book('2027-06-16', [hm(15)]);
   assert.deepEqual(errors, []);
   const s = await salonSession();
-  await s.set(b.id, { status: 'Checked in', checkCode: code });
+  await onDay(b.date, () => s.set(b.id, { status: 'Checked in', checkCode: code }));
   await s.set(b.id, { capture: true });
   assert.deepEqual(await s.set(b.id, { status: 'Cancelled', reason: 'Specialist unwell' }), []);
   const after = s.state().bookings.find((x) => x.id === b.id);
@@ -912,7 +919,7 @@ test('the salon can cancel a checked-in visit before it starts, and money taken 
 
   const started = await book('2027-06-23', [hm(15)]);
   await s.put({});
-  await s.set(started.b.id, { status: 'Checked in', checkCode: started.code });
+  await onDay(started.b.date, () => s.set(started.b.id, { status: 'Checked in', checkCode: started.code }));
   await s.set(started.b.id, { status: 'In service' });
   await s.set(started.b.id, { status: 'Cancelled', reason: 'Too late' });
   assert.equal(s.state().bookings.find((x) => x.id === started.b.id).status, 'In service');
@@ -927,4 +934,16 @@ test('a customer cannot move a booking once the free cancellation period has pas
   const r = await c.put({ ...C, bookings: C.bookings.map((x) => (x.id === near.id ? moved : x)) });
   assert.ok(r.json.errors.some((e) => /no longer be moved/.test(e)));
   assert.equal(r.json.state.bookings.find((x) => x.id === near.id).date, near.date);
+});
+
+test('a refund cannot be requested before the visit is over', async () => {
+  const { b, code } = await book('2027-06-30', [hm(15)]);
+  const s = await salonSession();
+  await onDay(b.date, () => s.set(b.id, { status: 'Checked in', checkCode: code }));
+  await s.set(b.id, { capture: true });
+  const c = await login(['customer', 'beautybeauty.test'].join('@'));
+  const C = await c.get();
+  const r = await c.put({ ...C, refunds: [{ id: 'RF-EARLY1', booking: b.id, amount: 10, reason: 'Too early' }, ...C.refunds] });
+  assert.ok(r.json.errors.some((e) => /once the visit is over/.test(e)));
+  assert.ok(!r.json.state.refunds.some((x) => x.id === 'RF-EARLY1'));
 });

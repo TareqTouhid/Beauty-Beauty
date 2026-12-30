@@ -85,7 +85,7 @@ summary{cursor:pointer;font-weight:600;min-height:24px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}button:active{transform:none!important}}
 </style><script src="backend.js"></script></head><body>
 <header><h1>beauty<span>·</span>beauty <small>Three-view simulator</small></h1>
-<p class="note">Simulated data · no real payments · runs in your browser · <span class="build">Demo build 4944f21</span></p><button id="reset" type="button">Reset demo data</button></header>
+<p class="note">Simulated data · no real payments · runs in your browser · <span class="build">Demo build 8733a76</span></p><button id="reset" type="button">Reset demo data</button></header>
 <main class="shell">
 <div>
 <div class="tabs" role="tablist" aria-label="Choose an app"><button type="button" role="tab" id="tab-customer" aria-controls="pane-customer" data-v="customer" aria-selected="true">Customer</button><button type="button" role="tab" id="tab-seller" aria-controls="pane-seller" data-v="seller" aria-selected="false">Salon</button><button type="button" role="tab" id="tab-admin" aria-controls="pane-admin" data-v="admin" aria-selected="false">Admin</button></div>
@@ -157,7 +157,7 @@ const S={
  'retry-fail':async()=>step(sim('customer').retry('fail'),'Press “Book, declined” first.',id=>bad(id+' is still held. The customer can try again.','✕ Declined again')),
  'retry-ok':async()=>step(sim('customer').retry('success'),'Press “Book, declined” first.',id=>ok('The retry went through and '+id+' is confirmed (simulated payment).')),
  'retry-cancel':async()=>step(sim('customer').retry('cancel'),'Press “Book, declined” first.',id=>ok('Held booking '+id+' is cancelled and the time is free again.')),
- 'in':async()=>{const codes={};for(const as of ['customer','customer2']){((await api(as,'GET','/api/state')).json.state||{bookings:[]}).bookings.forEach(b=>{if(b.code)codes[b.id]=b.code})};const cand=sim('seller').state().bookings.find(b=>b.status==='Confirmed'&&b.customer);return step(sim('seller').sellerStep('check',cand&&codes[cand.id]),'Press “1 · Book and pay” first.',id=>ok(id+' is checked in. The payment stays authorised.'))},
+ 'in':async()=>{const codes={};for(const as of ['customer','customer2']){((await api(as,'GET','/api/state')).json.state||{bookings:[]}).bookings.forEach(b=>{if(b.code)codes[b.id]=b.code})};const cand=sim('seller').state().bookings.find(b=>b.status==='Confirmed'&&b.customer&&b.date===sim('seller').today());return step(sim('seller').sellerStep('check',cand&&codes[cand.id]),'Press “1 · Book and pay” first.',id=>ok(id+' is checked in. The payment stays authorised.'))},
  'start':async()=>step(sim('seller').sellerStep('start'),'Press “2 · Check in” first.',id=>ok(id+' is now in service.')),
  'done':async()=>step(sim('seller').sellerStep('complete'),'Press “3 · Start service” first.',id=>ok(id+' is completed, its simulated payment is taken and the customer can leave a review.')),
  'delay':async()=>step(sim('seller').sellerDelay(15),'Press “1 · Book and pay” first.',id=>ok('A 15-minute delay is flagged on '+id+' and the customer is told.')),

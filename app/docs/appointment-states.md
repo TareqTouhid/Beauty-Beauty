@@ -21,4 +21,5 @@ Rules:
 - A checked-in visit can be cancelled by the salon until a service starts. Money already taken is refunded.
 - Once the free cancellation period has passed the customer cannot move the appointment (unless the salon moved it first). They can still cancel.
 - A delay can be reported before the service starts, not during it.
-- The screen offers check-in only on the appointment day. The server does not check the date yet: the demo script checks in future bookings.
+- Check-in opens only on the appointment day, on the screen and on the server.
+- A refund can be requested only once the visit is over, on the screen and on the server.

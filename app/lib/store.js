@@ -578,7 +578,7 @@ export class Store {
           const nb = {
             id: raw.id, salon: raw.salon, customer: isCust ? user.name : clip(raw.customer || 'Walk-in', 60), date: raw.date, start: raw.start, end: raw.end,
             items: Array.isArray(raw.items) ? raw.items.map((i) => ({ service: i.service, name: services.get(i.service)?.name ?? '', staff: i.staff, start: i.start, end: i.end, price: i.price, resource: i.resource })) : [],
-            total: raw.total, status: isCust ? (raw.sim === 'fail' ? 'Payment pending' : salons.get(raw.salon)?.confirmMode === 'request' ? 'Requested' : 'Confirmed') : (['Confirmed', 'Checked in'].includes(raw.status) ? raw.status : 'Confirmed'),
+            total: raw.total, status: isCust ? (raw.sim === 'fail' ? 'Payment pending' : salons.get(raw.salon)?.confirmMode === 'request' ? 'Requested' : 'Confirmed') : (raw.status === 'Checked in' && raw.date === TODAY ? 'Checked in' : 'Confirmed'),
             payment: isCust ? (raw.sim === 'fail' ? 'Payment failed' : raw.payment === 'Deposit authorized' ? 'Deposit authorized' : 'Authorized') : clip(raw.payment || 'Pay at salon', 30),
             code: isCust ? String(1000 + (randomBytes(2).readUInt16BE() % 9000)) : '0000', delay: 0, note: clip(raw.note, 300),
           };
@@ -730,6 +730,7 @@ export class Store {
             else if (cur.status === 'Requested' && raw.status === 'Confirmed' && cur.date < TODAY) err('This time has already passed. Decline the request instead.');
             else if (raw.status === 'Completed' && left > 0) err('Collect the outstanding balance before closing the appointment.');
             else if (raw.status === 'Completed' && next.items.some((i) => i.progress !== 'Done')) err('Mark every service as done before closing the appointment.');
+            else if (cur.status === 'Confirmed' && raw.status === 'Checked in' && cur.date !== TODAY) err('Check-in opens on the day of the appointment.');
             else if (cur.status === 'Confirmed' && raw.status === 'Checked in' && cur.code !== '0000' && String(raw.checkCode ?? '') !== String(cur.code)) err('Incorrect verification code.');
             else if (raw.status === 'No-show' && !noShowOpen(cur, TODAY, this.nowMin())) err(`A no-show can be recorded from ${LATE_GRACE_MIN} minutes after the start time.`);
             else {
@@ -949,6 +950,7 @@ export class Store {
         if (!ex) {
           const b = current.get(r?.booking);
           if (role !== 'customer' || !b || b.__owner !== user.id || !/^RF-[A-Z0-9]{3,12}$/.test(String(r.id))) continue;
+          if (!['Completed', 'Cancelled', 'Declined', 'No-show'].includes(b.status)) { err('A refund can be requested once the visit is over.'); continue; }
           const open = [...refunds.values()].filter((x) => x.booking === b.id && !['Rejected', 'Succeeded'].includes(x.status)).reduce((n, x) => n + (x.approved ?? x.amount), 0);
           const max = collected(b.id, this.all('ledger')) - open;
           if (!isNum(r.amount) || r.amount <= 0 || r.amount > max + 0.001) { err('The refund amount is more than was paid for this booking.'); continue; }

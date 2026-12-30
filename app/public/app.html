@@ -781,11 +781,12 @@ render();
 window.__sim={
  role:ME.role,
  state:()=>S,
+ today:()=>DAY,
  draft(nth=0,svcIdx=0){const sid='s1',list=S.services.filter(x=>x.salon===sid&&x.active);const ids=[list[svcIdx%list.length].id];const av=available(sid,ids,DAY);if(!av.length)return null;const p=av[Math.min(nth,av.length-1)];const q=(()=>{salonId=sid;chosen=ids;bookDate=DAY;return quote()})();return {id:'BB-'+uid().slice(0,6),salon:sid,customer:S.profile.name,owner:'demo',date:DAY,start:p.start,end:p.end,items:p.items,total:q.amount,status:'Confirmed',payment:'Authorized',deposit:q.amount,code:'',note:'',delay:0}},
  book(sim,nth=0,svcIdx=0){const b=this.draft(nth,svcIdx);if(!b)return 'No free slot';b.sim=sim;if(sim==='fail'){b.status='Payment pending';b.payment='Payment failed'}S.bookings.unshift(b);page='bookings';save();render();return b.id},
  retry(how){const b=S.bookings.find(x=>x.owner==='demo'&&x.status==='Payment pending');if(!b)return 'No payment-pending booking';if(how==='cancel')b.status='Cancelled';else b.retry=how;save();return b.id},
  cancelLatest(){const b=S.bookings.find(x=>x.owner==='demo'&&x.status==='Confirmed');if(!b)return 'No confirmed booking';b.status='Cancelled';b.payment='Released';save();render();return b.id},
- sellerStep(action,code){const order={check:'Confirmed',start:'Checked in',complete:'In service',noshow:'Confirmed'};const b=S.bookings.find(x=>x.salon===S.seller&&x.status===order[action]&&x.customer&&(action!=='noshow'||x.noShowOpen));if(!b)return 'No booking in the right state';if(action==='check'){b.checkCode=code;b.status='Checked in'}else if(action==='start')b.status='In service';else if(action==='complete'){b.items.forEach(i=>{if(i.progress==='In service')i.progress='Done'});b.capture=true;b.collect=true;b.status='Completed'}else{b.status='No-show';b.payment='Released'}save();render();return b.id},
+ sellerStep(action,code){const order={check:'Confirmed',start:'Checked in',complete:'In service',noshow:'Confirmed'};const b=S.bookings.find(x=>x.salon===S.seller&&x.status===order[action]&&x.customer&&(action!=='check'||x.date===DAY)&&(action!=='noshow'||x.noShowOpen));if(!b)return 'No booking in the right state';if(action==='check'){b.checkCode=code;b.status='Checked in'}else if(action==='start')b.status='In service';else if(action==='complete'){b.items.forEach(i=>{if(i.progress==='In service')i.progress='Done'});b.capture=true;b.collect=true;b.status='Completed'}else{b.status='No-show';b.payment='Released'}save();render();return b.id},
  sellerDelay(n){const b=S.bookings.find(x=>x.salon===S.seller&&x.status==='Confirmed'&&x.customer);if(!b)return 'No confirmed booking';b.delay=n;save();render();return b.id}
 };
 </script>
