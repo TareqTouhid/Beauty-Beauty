@@ -4,6 +4,9 @@
 // availability or price.
 
 /** Minutes a customer may be late before the salon may shorten or move the appointment. */
+/** Wrong check-in codes allowed before entry is blocked for CODE_LOCK_MIN minutes. */
+export const CODE_TRIES = 5;
+export const CODE_LOCK_MIN = 15;
 export const LATE_GRACE_MIN = 15;
 export const BUFFER_MIN = 10;
 export const LIVE_STATUSES_EXCLUDED = ['Cancelled', 'Declined', 'No-show', 'Completed'];
@@ -126,14 +129,14 @@ export const SELLER_TRANSITIONS = {
   'In service': { Completed: null },
 };
 
-/** True once the free cancellation period agreed at booking time has passed. */
-export function insideCancelWindow(booking, policy, today) {
-  return (Date.parse(booking.date + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 36e5 + booking.start / 60 < policy.cancelHours;
+/** True once the free cancellation period agreed at booking time has passed: fewer than cancelHours from now to the start. */
+export function insideCancelWindow(booking, policy, today, nowMin = 0) {
+  return (Date.parse(booking.date + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 36e5 + (booking.start - nowMin) / 60 < policy.cancelHours;
 }
 
 /** Fee kept when a booking is cancelled inside the window agreed at booking time. */
-export function cancellationFee(booking, policy, today) {
-  return insideCancelWindow(booking, policy, today) ? Math.min(booking.deposit ?? booking.total, policy.fee) : 0;
+export function cancellationFee(booking, policy, today, nowMin = 0) {
+  return insideCancelWindow(booking, policy, today, nowMin) ? Math.min(booking.deposit ?? booking.total, policy.fee) : 0;
 }
 
 /** Builds the booking that would result from starting at `start`, or null if validateBooking would refuse it.

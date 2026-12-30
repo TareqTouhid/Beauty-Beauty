@@ -947,3 +947,32 @@ test('a refund cannot be requested before the visit is over', async () => {
   assert.ok(r.json.errors.some((e) => /once the visit is over/.test(e)));
   assert.ok(!r.json.state.refunds.some((x) => x.id === 'RF-EARLY1'));
 });
+
+test('free cancellation is counted from now, not from midnight', async () => {
+  const c = await login(['customer', 'beautybeauty.test'].join('@'));
+  const { b } = await book('2027-07-07', [hm(10)]);
+  // 8 PM the evening before is 14 hours ahead: inside the 24 hour window.
+  process.env.BB_NOW_MIN = String(hm(20));
+  try {
+    await onDay('2027-07-06', async () => {
+      const C = await c.get();
+      assert.equal(C.bookings.find((x) => x.id === b.id).lateCancel, true);
+      const r = await c.put({ ...C, bookings: C.bookings.map((x) => (x.id === b.id ? { ...x, status: 'Cancelled' } : x)) });
+      assert.ok(r.json.state.bookings.find((x) => x.id === b.id).fee > 0);
+    });
+  } finally { delete process.env.BB_NOW_MIN; }
+});
+
+test('five wrong check-in codes block entry for 15 minutes', async () => {
+  const { b, code } = await book('2027-07-14', [hm(10)]);
+  const s = await salonSession();
+  const wrong = code === '1111' ? '2222' : '1111';
+  const tryCode = (checkCode) => onDay(b.date, () => s.set(b.id, { status: 'Checked in', checkCode }));
+  assert.ok((await tryCode('')).some((e) => /Incorrect/.test(e)), 'an empty code is not a try');
+  for (let i = 0; i < 4; i++) assert.ok((await tryCode(wrong)).some((e) => /Incorrect/.test(e)));
+  assert.ok((await tryCode(wrong)).some((e) => /15 minutes/.test(e)));
+  assert.ok((await tryCode(code)).some((e) => /Too many/.test(e)), 'even the right code waits');
+  const now = Date.now;
+  Date.now = () => now() + 16 * 60000;
+  try { assert.deepEqual(await tryCode(code), []); } finally { Date.now = now; }
+});

@@ -22,4 +22,6 @@ Rules:
 - Once the free cancellation period has passed the customer cannot move the appointment (unless the salon moved it first). They can still cancel.
 - A delay can be reported before the service starts, not during it.
 - Check-in opens only on the appointment day, on the screen and on the server.
+- Free cancellation is counted from the current time to the start time (salon's time zone).
+- Five wrong check-in codes block code entry for that booking for 15 minutes (`CODE_TRIES`, `CODE_LOCK_MIN` in `lib/booking.js`).
 - A refund can be requested only once the visit is over, on the screen and on the server.
