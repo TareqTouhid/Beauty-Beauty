@@ -94,7 +94,7 @@
   --bb-text-primary: var(--bb-ink);
   --bb-text-secondary: var(--bb-neutral-600);     /* 4.5:1 or better on white */
   --bb-text-on-brand: var(--bb-neutral-0);
-  --bb-text-on-accent: var(--bb-ink);             /* dark text on magenta: 5.3:1. White would be 3.7:1 */
+  --bb-text-on-accent: white;                     /* white on magenta by product choice: 3.7:1, below AA for small text */
   --bb-border-subtle: var(--bb-neutral-200);
   --bb-border-strong: var(--bb-neutral-300);
   --bb-action-primary: var(--bb-purple-700);

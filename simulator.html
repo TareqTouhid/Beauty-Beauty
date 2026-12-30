@@ -27,7 +27,7 @@ button:disabled,button[aria-disabled=true]{opacity:.5;cursor:progress}
 .pane{min-width:0}.pane.wide{flex:1 1 720px;max-width:1292px}
 .pane-head{display:flex;align-items:center;gap:8px;margin-bottom:8px;min-height:24px}
 .pane h2{margin:0;font-size:14px;font-weight:600;color:var(--purple)}
-.updated{visibility:hidden;font-size:12px;font-weight:600;color:#1a0030;background:var(--magenta);border-radius:999px;padding:2px 8px}
+.updated{visibility:hidden;font-size:12px;font-weight:600;color:white;background:var(--magenta);border-radius:999px;padding:2px 8px}
 .pane.changed .updated{visibility:visible}
 .open{margin-left:auto;font-size:13px;font-weight:500;color:var(--purple);text-underline-offset:3px;padding:4px 0}
 .phone,.desk{position:relative;overflow:hidden;border:6px solid #1d0a33;background:var(--soft);box-shadow:0 16px 40px #35006f33;transition:box-shadow .25s}
@@ -42,7 +42,7 @@ aside{position:sticky;top:0;max-height:100vh;max-height:100dvh;overflow:auto;dis
 .card h2{margin:0 0 4px;font-size:16px;font-weight:600}.card p{margin:0;color:var(--muted);font-size:13px;line-height:1.5}
 .grp{margin-top:8px}.grp h3{margin:0 0 4px;font-size:13px;font-weight:600;color:var(--muted)}
 .btns{display:grid;grid-template-columns:1fr 1fr;gap:6px}.btns button{min-height:40px;font-size:13px;white-space:nowrap;text-align:center;padding:6px 4px}
-.btns button.next{background:var(--magenta);border-color:var(--magenta);color:#1a0030}
+.btns button.next{background:var(--magenta);border-color:var(--magenta);color:white}
 .btns button.next:hover:not([aria-disabled=true]):not(:disabled){background:#ff33e6;border-color:#ff33e6}
 #result .state{display:inline-block;margin:4px 0 8px;padding:4px 10px;border-radius:999px;font-weight:600;font-size:13px;background:var(--soft);color:var(--purple)}
 #result[data-kind=ok] .state{background:var(--good-bg);color:var(--good)}
@@ -85,7 +85,7 @@ summary{cursor:pointer;font-weight:600;min-height:24px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}button:active{transform:none!important}}
 </style><script src="backend.js"></script></head><body>
 <header><h1>beauty<span>·</span>beauty <small>Three-view simulator</small></h1>
-<p class="note">Simulated data · no real payments · runs in your browser · <span class="build">Demo build 9b96ceb</span></p><button id="reset" type="button">Reset demo data</button></header>
+<p class="note">Simulated data · no real payments · runs in your browser · <span class="build">Demo build 5775d94</span></p><button id="reset" type="button">Reset demo data</button></header>
 <main class="shell">
 <div>
 <div class="tabs" role="tablist" aria-label="Choose an app"><button type="button" role="tab" id="tab-customer" aria-controls="pane-customer" data-v="customer" aria-selected="true">Customer</button><button type="button" role="tab" id="tab-seller" aria-controls="pane-seller" data-v="seller" aria-selected="false">Salon</button><button type="button" role="tab" id="tab-admin" aria-controls="pane-admin" data-v="admin" aria-selected="false">Admin</button></div>

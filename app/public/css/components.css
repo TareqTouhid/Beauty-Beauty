@@ -31,6 +31,8 @@ b, strong { font-weight: var(--bb-w-semibold); font-variant-numeric: var(--bb-ta
   background: var(--bg-surface); color: var(--text-primary);
   font: var(--bb-t-label); white-space: nowrap;
 }
+/* Screen title on one line, so the assistant fits below it on a phone. */
+.hero-mini.concierge-hero h1 { font-size: 22px; }
 .chip.active { background: var(--action-accent); border-color: var(--action-accent); color: var(--action-on-accent); }
 
 /* Badges */
