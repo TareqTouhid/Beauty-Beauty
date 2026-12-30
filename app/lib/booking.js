@@ -126,10 +126,14 @@ export const SELLER_TRANSITIONS = {
   'In service': { Completed: null },
 };
 
+/** True once the free cancellation period agreed at booking time has passed. */
+export function insideCancelWindow(booking, policy, today) {
+  return (Date.parse(booking.date + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 36e5 + booking.start / 60 < policy.cancelHours;
+}
+
 /** Fee kept when a booking is cancelled inside the window agreed at booking time. */
 export function cancellationFee(booking, policy, today) {
-  const hoursUntil = (Date.parse(booking.date + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 36e5 + booking.start / 60;
-  return hoursUntil < policy.cancelHours ? Math.min(booking.deposit ?? booking.total, policy.fee) : 0;
+  return insideCancelWindow(booking, policy, today) ? Math.min(booking.deposit ?? booking.total, policy.fee) : 0;
 }
 
 /** Builds the booking that would result from starting at `start`, or null if validateBooking would refuse it.

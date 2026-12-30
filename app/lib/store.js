@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { validateBooking, listSlots, isLive, cancellationFee, SELLER_TRANSITIONS, scheduleIssue, noShowOpen, LATE_GRACE_MIN, planChange } from './booking.js';
+import { validateBooking, listSlots, isLive, cancellationFee, insideCancelWindow, SELLER_TRANSITIONS, scheduleIssue, noShowOpen, LATE_GRACE_MIN, planChange } from './booking.js';
 
 import { DEFAULT_CATEGORIES, VERIFICATION, LISTING, salonStatus, caseStatus, canMoveCase, REFUND_NEXT, PAYOUT_NEXT, collected, salonBalance, ADMIN_ROLES, MEMBER_ROLES } from './governance.js';
 
@@ -451,7 +451,7 @@ export class Store {
     const mine = (b) => role === 'admin' || (role === 'seller' && b.salon === user.salon) || (role === 'customer' && b.__owner === me);
     const bookings = bookingsAll.filter((b) => role !== 'seller' || b.salon === user.salon).map((b) => {
       if (mine(b)) {
-        const seen = { ...this.strip(b), ...(role === 'seller' ? { code: '' } : {}), owner: b.__owner === me ? 'demo' : b.__owner ? 'other' : 'walkin' };
+        const seen = { ...this.strip(b), ...(role === 'seller' ? { code: '', noCode: b.code === '0000' } : {}), owner: b.__owner === me ? 'demo' : b.__owner ? 'other' : 'walkin' };
         if (role !== 'customer') {
           delete seen.note; delete seen.guest; // returned by openRecord
           if (b.date >= TODAY && ['Confirmed', 'Requested'].includes(b.status)) seen.conflict = scheduleIssue(b, schedule) || '';
@@ -639,6 +639,8 @@ export class Store {
             ledger(cur, 'Release (demo)', paid - fee);
             if (fee) ledger(cur, 'Cancellation fee (demo)', fee);
             notifySalon(cur.salon, `Booking ${cur.id} cancelled; slot released.`);
+          } else if (cur.status === 'Confirmed' && raw.status === 'Confirmed' && (raw.date !== cur.date || raw.start !== cur.start) && !cur.salonMoved && insideCancelWindow(cur, cur.policy || currentPolicy, TODAY)) {
+            err('The free cancellation period has passed, so this appointment can no longer be moved. You can still cancel it.');
           } else if (cur.status === 'Confirmed' && raw.status === 'Confirmed' && (raw.date !== cur.date || raw.start !== cur.start)) {
             const cand = { ...cur, date: raw.date, start: raw.start, end: raw.end, delay: 0,
               items: Array.isArray(raw.items) ? raw.items.map((i) => ({ service: i.service, name: services.get(i.service)?.name ?? '', staff: i.staff, start: i.start, end: i.end, price: i.price, resource: i.resource })) : [], total: raw.total };
@@ -656,6 +658,11 @@ export class Store {
           raw = ask;
           const reason = clip(raw.reason, 300).trim();
           const online = !!__owner;
+          // Starting the visit starts its first service, so the appointment is never "In service" with nothing in progress.
+          if (cur.status === 'Checked in' && raw.status === 'In service' && !raw.items?.some((i) => i?.progress && i.progress !== 'Waiting')) {
+            const first = cur.items.findIndex((i) => (i.progress || 'Waiting') === 'Waiting');
+            raw = { ...raw, items: cur.items.map((i, k) => ({ ...i, progress: k === first ? 'In service' : i.progress })) };
+          }
           if (Array.isArray(raw.items) && ['Checked in', 'In service'].includes(cur.status)) {
             const STEP = { Waiting: 'In service', 'In service': 'Done' };
             const moved = [];
@@ -671,11 +678,15 @@ export class Store {
               if (next.status === 'Checked in') { next = logged({ ...next, status: 'In service' }, role, 'In service'); notifyUser(__owner, `${cur.id}: In service`); }
             }
           }
-          if (raw.status === 'Cancelled' && ['Confirmed', 'Requested'].includes(cur.status)) {
+          const unstarted = cur.status === 'Checked in' && !cur.items.some((i) => i.progress && i.progress !== 'Waiting');
+          if (raw.status === 'Cancelled' && (['Confirmed', 'Requested'].includes(cur.status) || unstarted)) {
             if (!reason) err('Give a reason for cancelling.');
             else {
-              next = logged({ ...next, status: 'Cancelled', payment: 'Released', fee: 0, reason }, role, 'Cancelled', `By the salon: ${reason}`); changed = true;
-              if (online) ledger(cur, 'Release (demo)', cur.deposit ?? cur.total);
+              // Nothing is charged: money already taken goes back, and what is only held is released.
+              const taken = collected(cur.id, this.all('ledger'));
+              next = logged({ ...next, status: 'Cancelled', payment: taken > 0 ? 'Refunded' : 'Released', fee: 0, reason }, role, 'Cancelled', `By the salon: ${reason}`); changed = true;
+              if (online && round2((cur.deposit ?? cur.total) - taken) > 0) ledger(cur, 'Release (demo)', round2((cur.deposit ?? cur.total) - taken));
+              if (taken > 0) ledger(cur, 'Refund (demo)', taken);
               notifyUser(__owner, `${cur.id} was cancelled by the salon: ${reason}. Nothing is charged.`);
             }
           } else if (raw.change && cur.status === 'Confirmed') {
@@ -716,14 +727,14 @@ export class Store {
             const left = round2(due - (raw.capture ? held : 0) - (raw.collect ? due - held : 0));
             if (pay === undefined) err('That status change is not allowed.');
             else if (raw.status === 'Declined' && !reason) err('Give a reason for declining.');
+            else if (cur.status === 'Requested' && raw.status === 'Confirmed' && cur.date < TODAY) err('This time has already passed. Decline the request instead.');
             else if (raw.status === 'Completed' && left > 0) err('Collect the outstanding balance before closing the appointment.');
-            else if (raw.status === 'Completed' && next.items.length > 1 && next.items.some((i) => i.progress !== 'Done')) err('Mark every service as done before closing the appointment.');
-            else if (cur.status === 'Confirmed' && raw.status === 'Checked in' && String(raw.checkCode ?? '') !== String(cur.code)) err('Incorrect verification code.');
+            else if (raw.status === 'Completed' && next.items.some((i) => i.progress !== 'Done')) err('Mark every service as done before closing the appointment.');
+            else if (cur.status === 'Confirmed' && raw.status === 'Checked in' && cur.code !== '0000' && String(raw.checkCode ?? '') !== String(cur.code)) err('Incorrect verification code.');
             else if (raw.status === 'No-show' && !noShowOpen(cur, TODAY, this.nowMin())) err(`A no-show can be recorded from ${LATE_GRACE_MIN} minutes after the start time.`);
             else {
               next = logged({ ...next, status: raw.status }, role, raw.status); if (pay) next.payment = pay; changed = true;
               const paid = online ? cur.deposit ?? cur.total : 0;
-              if (raw.status === 'Completed') next.items = next.items.map((i) => (i.progress === 'Done' ? i : { ...i, progress: 'Done', doneAt: new Date().toISOString() }));
               if (raw.status === 'Declined') { next.reason = reason; if (online) ledger(cur, 'Release (demo)', paid); }
               if (raw.status === 'No-show') { const fee = Math.min(paid, (cur.policy || currentPolicy).fee); next.fee = fee; if (fee) ledger(cur, 'No-show fee (demo)', fee); }
               notifyUser(__owner, `${cur.id}: ${raw.status}${next.reason ? ` (${next.reason})` : ''}`);
@@ -738,7 +749,7 @@ export class Store {
               if (due > 0) { ledger(cur, 'Collected at salon (demo)', due); next = logged({ ...next, payment: settled(cur) }, role, 'Balance collected', `${due}`); changed = true; }
             }
           }
-          if (isNum(raw.delay) && raw.delay !== cur.delay && raw.delay >= 0 && raw.delay <= 120 && isLive(next)) {
+          if (isNum(raw.delay) && raw.delay !== cur.delay && raw.delay >= 0 && raw.delay <= 120 && ['Requested', 'Confirmed', 'Checked in'].includes(next.status)) {
             next = logged({ ...next, delay: Math.round(raw.delay) }, role, 'Delay', `${Math.round(raw.delay)} min`); changed = true;
             notifyUser(__owner, `${cur.id}: ${next.delay ? `expected delay of ${next.delay} min` : 'back on schedule'}.`);
           }

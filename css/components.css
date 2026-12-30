@@ -94,6 +94,26 @@ b, strong { font-weight: var(--bb-w-semibold); font-variant-numeric: var(--bb-ta
 .field textarea { min-height: 80px; resize: vertical; }
 .admin .field input, .admin .field select, .admin .filterinput { min-height: 40px; border-radius: var(--bb-r-image); }
 
+/* Appointment page */
+.appt-page { display: flex; flex-direction: column; gap: var(--bb-s-4); max-width: 640px; margin: 0 auto; padding-bottom: var(--bb-s-4); }
+.appt-page .backbtn { align-self: flex-start; }
+.appt-page h1 { margin: 0; }
+.appt-summary { margin: 0; font-size: 18px; line-height: 26px; font-weight: var(--bb-w-semibold); }
+.appt-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 0; padding: 0; list-style: none; }
+.appt-steps li { border-top: 4px solid var(--bb-border-subtle); padding-top: 6px; font-size: 12px; line-height: 16px; color: var(--text-secondary); }
+.appt-steps li.done { border-color: var(--bb-magenta-600); color: var(--text-primary); }
+.appt-steps li[aria-current] { font-weight: var(--bb-w-semibold); }
+.appt-code { text-align: center; }
+.appt-code strong { display: block; font-size: 28px; line-height: 36px; letter-spacing: .25em; }
+.appt-more summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: var(--bb-w-medium); }
+.appt-more > * + * { margin-top: var(--bb-s-2); }
+.appt-actions {
+  position: sticky; bottom: 0; z-index: 30; padding: var(--bb-s-4) 0 calc(var(--bb-s-4) + env(safe-area-inset-bottom));
+  background: var(--bg-canvas); border-top: 1px solid var(--bb-border-subtle);
+}
+
+body:has(.appt-page) .toast { top: 12px; bottom: auto; }
+
 /* Modals and toasts */
 .modal-back {
   position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 18px;
@@ -239,3 +259,4 @@ html body.benchmark-mobile .shell:not(:has(>.hero-mini)) > .section:first-child 
 .appt-group .grow b { font-size: 14px; line-height: 20px; font-weight: var(--bb-w-medium); }
 .appt-group .grow small { font-size: 12px; color: var(--text-secondary); }
 .appt-group[aria-expanded="true"] .chev { transform: rotate(225deg); }
+.admin .appt-page .backbtn { color: var(--bb-ink); background: var(--bg-surface); border: 1px solid var(--bb-border-subtle); }
