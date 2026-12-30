@@ -91,3 +91,16 @@ test('the evaluation run reads a made-up booking, never a real one', async () =>
 });
 
 test.after(() => { server.closeAllConnections(); server.close(); store.close?.(); });
+
+test('a copy of the demo on another host uses the site key made for that host', () => {
+  const keyOn = (hostname) => {
+    const ctx = loadPage(html);
+    ctx.__BB_AI = { siteKey: 'tpk_main', siteKeysByHost: { 'copy.example': 'tpk_copy' }, src: '', integrity: '' };
+    ctx.location = { hostname };
+    ctx.sessionStorage = ctx.localStorage;
+    vm.runInContext(script, ctx);
+    return ctx.__BB_AI.siteKey;
+  };
+  assert.equal(keyOn('copy.example'), 'tpk_copy');
+  assert.equal(keyOn('owner.github.io'), 'tpk_main');
+});
