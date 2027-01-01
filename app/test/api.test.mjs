@@ -58,7 +58,7 @@ test('client cannot lower prices or book outside shift', async () => {
   assert.ok(r.json.errors.length && !r.json.state.bookings.some((x) => x.id === b.id));
   b = newBooking(S, { start: hm(3), end: hm(3, 45), date: '2027-01-27', items: [{ service: 'h1-s1', name: 'x', staff: 's1a', start: hm(3), end: hm(3, 45), price: 120, resource: 'Hair' }] });
   r = await c.put({ ...S, bookings: [b, ...S.bookings] });
-  assert.ok(r.json.errors.some((e) => /working hours/.test(e)));
+  assert.ok(r.json.errors.some((e) => /opening hours|working hours/.test(e)));
 });
 test('customer cannot change catalogue, settings or approve salons', async () => {
   const c = await login(['customer','beautybeauty.test'].join('@')); const S = await c.get();

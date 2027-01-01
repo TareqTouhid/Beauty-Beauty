@@ -135,16 +135,13 @@ body:has(.appt-page) .toast { top: 12px; bottom: auto; }
   box-shadow: var(--bb-e-floating); text-align: center; font-size: 14px; line-height: 20px;
 }
 
-/* Calendar appointments: colour = service category, status = its own marker */
+/* Calendar appointments: every card looks the same; only the status badge differs */
 .appt {
   display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px;
   padding: 12px 16px 12px 12px; text-align: left; cursor: pointer;
   border: 1px solid var(--bb-border-subtle); border-radius: var(--bb-r-card);
-  background: var(--bb-cal-cat-other); color: var(--text-primary);
+  background: var(--bg-surface); color: var(--text-primary);
 }
-.appt[data-cat="Hair"] { background: var(--bb-cal-cat-hair); }
-.appt[data-cat="Nails"] { background: var(--bb-cal-cat-nails); }
-.appt[data-cat="Skin"], .appt[data-cat="Wellness"] { background: var(--bb-cal-cat-skin); }
 .appt .avatar { width: 36px; height: 36px; flex-shrink: 0; border: 2px solid var(--bg-surface); }
 .appt .grow { min-width: 0; flex: 1 1 auto; }
 .appt .grow b, .appt .grow small { display: block; }
@@ -153,14 +150,26 @@ body:has(.appt-page) .toast { top: 12px; bottom: auto; }
 .appt .appt-sub { display: block; color: var(--text-secondary); }
 .appt > div:last-child { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; text-align: right; white-space: nowrap; }
 .appt > div:last-child b { font-size: 12px; line-height: 16px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.appt .appt-status { display: inline-flex; align-items: center; gap: 6px; font-weight: var(--bb-w-medium); }
+.appt .appt-status { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: var(--bb-r-full); background: var(--bb-purple-100); font-weight: var(--bb-w-medium); }
 .appt .appt-status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--bb-cal-status-confirmed); }
+.appt[data-status="Completed"] .appt-status { background: var(--bb-success-50); }
 .appt[data-status="Completed"] .appt-status::before { background: var(--bb-cal-status-done); }
+.appt[data-status="Delayed"] .appt-status { background: var(--bb-warning-50); }
 .appt[data-status="Delayed"] .appt-status::before { background: var(--bb-cal-status-pending); }
+.appt[data-status="In service"] .appt-status { background: var(--bb-magenta-100); }
 .appt[data-status="In service"] .appt-status::before { background: var(--bb-cal-status-inservice); }
 .appt[data-status="Cancelled"] { opacity: .6; }
+.appt[data-status="Cancelled"] .appt-status { background: var(--bb-neutral-100); }
 .appt[data-status="Cancelled"] .appt-status::before { background: var(--bb-cal-status-cancelled); }
-.empty-slot { padding: 12px 16px; }
+/* Open time and breaks. A dashed outline means "nothing booked here yet"; the :not(#_) outranks the older screen rules. */
+.empty-slot:not(#_):not(#_) { margin: 0; padding: 8px 16px; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 12px; border: 1.5px dashed var(--bb-purple-700); border-radius: var(--bb-r-card); background: transparent; color: var(--text-primary); font-size: 12px; line-height: 16px; }
+button.open-slot { width: 100%; text-align: left; cursor: pointer; font-family: inherit; }
+.open-slot .grow { flex: 1; min-width: 0; }
+.open-slot b, .open-slot small { display: block; }
+.open-slot b { font-size: 13px; font-weight: var(--bb-w-medium); }
+.open-slot small { color: var(--text-secondary); font-size: 12px; }
+.open-add { font-size: 20px; line-height: 1; color: var(--bb-purple-700); }
+.staff-break:not(#_):not(#_) { border: 0; background: var(--bb-neutral-100); }
 
 /* Insight and KPI cards: content never sits closer than 16px to the border */
 .insight { padding: var(--bb-s-4); gap: var(--bb-s-2); }
@@ -175,6 +184,8 @@ body:has(.appt-page) .toast { top: 12px; bottom: auto; }
 /* A held or requested booking must not wear the confirmed dot */
 .appt[data-status="Payment pending"] .appt-status::before,
 .appt[data-status="Requested"] .appt-status::before { background: var(--bb-cal-status-pending); }
+.appt[data-status="Payment pending"] .appt-status, .appt[data-status="Requested"] .appt-status { background: var(--bb-warning-50); }
+.appt[data-status="No-show"] .appt-status { background: var(--bb-neutral-100); }
 .appt[data-status="No-show"] .appt-status::before { background: var(--bb-cal-status-cancelled); }
 
 /* Salon top bar: the salon name stays on one line beside the branch switcher */
@@ -251,7 +262,8 @@ html body.benchmark-mobile .shell:not(:has(>.hero-mini)) > .section:first-child 
 .cal-handle .arrow { fill: none; stroke: white; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transform-box: fill-box; transform-origin: center; transition: transform .2s ease; }
 .cal-panel.open .cal-handle .arrow { transform: rotate(180deg); }
 .appt-group .chev { width: 8px; height: 8px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-3px) rotate(45deg); }
-.cal-filter { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+.cal-filter { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.cal-shift { min-width: 0; color: var(--text-secondary); font-size: 12px; line-height: 16px; }
 .appt-group { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 10px 14px; border: 1px solid var(--border-subtle); border-radius: var(--bb-r-card); background: var(--bg-surface); color: var(--text-primary); text-align: start; }
 .appt-group .faces { display: flex; flex-shrink: 0; }
 .appt-group .faces .avatar { width: 32px; height: 32px; border: 2px solid var(--bg-surface); }
