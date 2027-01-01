@@ -4,7 +4,7 @@ Static demo of a beauty marketplace + salon OS. Customer, Salon and Admin apps r
 
 Live: https://tareqtouhid.github.io/Beauty-Beauty/
 
-- `simulator.html` — three live-synced views and a scenario runner (happy path, declined payment + retry/cancel, two customers racing one slot, delay, cancel, no-show)
+- `simulator.html` — the Customer, Salon and Admin apps side by side, live-synced, each with a full view link, plus a demo data reset
 - `app.html?as=customer|seller` and `admin.html?as=admin` — each app full screen (Admin includes the AI Evaluation Lab: 318 cases, release gates)
 - `backend.js` — the server's booking rules and role checks (`app/lib`) running in the browser; state in `localStorage`, cross-frame sync via `BroadcastChannel`
 - `ai-eval-lab-review.html` — standalone review table of the evaluation cases
