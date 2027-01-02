@@ -6,6 +6,7 @@ import { dirname } from 'node:path';
 import { validateBooking, listSlots, isLive, cancellationFee, insideCancelWindow, SELLER_TRANSITIONS, scheduleIssue, noShowOpen, LATE_GRACE_MIN, planChange, CODE_TRIES, CODE_LOCK_MIN } from './booking.js';
 
 import { DEFAULT_CATEGORIES, VERIFICATION, LISTING, salonStatus, caseStatus, canMoveCase, REFUND_NEXT, PAYOUT_NEXT, collected, salonBalance, ADMIN_ROLES, MEMBER_ROLES } from './governance.js';
+import { BUSINESS_TYPES, LEGAL_TYPES, DOC_TYPES, MAX_DOC_BYTES, docTypesFor, cleanPhone, validPhone, cleanBranch, cleanBusiness, checkDocument } from './onboarding.js';
 
 const SEED = JSON.parse(readFileSync(new URL('./seed.json', import.meta.url), 'utf8'));
 /** The date where the marketplace is. BB_TODAY pins it for tests and screenshots. */
@@ -16,9 +17,10 @@ const SEED_DAY = '2027-01-24';
 const fromSeedDay = (date) => new Date(Date.parse(date) + Date.parse(TODAY) - Date.parse(SEED_DAY)).toISOString().slice(0, 10);
 /** Zones the marketplace can show its timestamps in. Appointment times are salon wall-clock and are never converted. */
 export const TIME_ZONES = ['Asia/Riyadh', 'Asia/Dubai', 'Asia/Qatar', 'Asia/Kuwait', 'Asia/Bahrain', 'Asia/Muscat', 'Asia/Amman', 'Africa/Cairo', 'Europe/London', 'UTC'];
-const PUBLIC_SALON = ['id', 'name', 'area', 'distance', 'photo', 'rating', 'description', 'featured', 'openTime', 'closeTime', 'closedDays', 'slotStep', 'address', 'phone', 'email', 'policyText', 'confirmMode'];
+const PUBLIC_SALON = ['id', 'name', 'area', 'distance', 'photo', 'rating', 'description', 'featured', 'openTime', 'closeTime', 'closedDays', 'slotStep', 'address', 'phone', 'email', 'policyText', 'confirmMode', 'lat', 'lng', 'category', 'businessId', 'main'];
 const PUBLIC_SERVICE = ['id', 'salon', 'name', 'category', 'duration', 'price', 'photo', 'active', 'resource', 'description', 'variantOf', 'addonFor', 'needs', 'includes'];
-const PUBLIC_STAFF = ['id', 'salon', 'name', 'photo', 'skills', 'services', 'start', 'end', 'breakStart', 'breakEnd', 'active', 'daysOff', 'leave', 'blocks'];
+const PUBLIC_STAFF = ['id', 'salon', 'name', 'role', 'photo', 'skills', 'services', 'start', 'end', 'breakStart', 'breakEnd', 'active', 'daysOff', 'leave', 'blocks'];
+const ONBOARDING = { types: BUSINESS_TYPES, legal: LEGAL_TYPES, docs: DOC_TYPES, maxBytes: MAX_DOC_BYTES };
 const maskEmail = (e) => String(e).replace(/^(.).*(@.*)$/, '$1***$2');
 
 const HOLD_MS = 15 * 60 * 1000;
@@ -86,6 +88,9 @@ export class Store {
       this.put('businesses', id, { id, name: s.name, createdAt: new Date().toISOString() });
       this.put('salons', s.__id, { ...this.strip(s), businessId: id }, s.__salon, s.__owner);
     }
+    for (const b of this.all('businesses')) {
+      if (!b.mainBranch) this.saveBusiness(b.id, { mainBranch: this.mainBranch(b, this.all('salons')) });
+    }
     for (const u of this.q("SELECT id,salon FROM users WHERE role='seller'").all()) {
       const salon = this.all('salons').find((s) => s.__id === u.salon);
       // A removed member keeps an inactive row, so the migration never hands access back.
@@ -118,6 +123,7 @@ export class Store {
     SEED.waitlist.forEach((o) => put('waitlist', { ...o, date: fromSeedDay(o.date) }, o.service.split('-')[1] ?? null));
     SEED.notifs.forEach((n, i) => this.put('notifs', rid('N'), { role: n.role, text: n.text, read: false, user: 'u-customer' }, null, null, Date.now() + i));
     SEED.favorites.forEach((f) => this.q('INSERT OR IGNORE INTO favorites VALUES(?,?)').run('u-customer', f));
+    SEED.pastReviews.forEach((r) => this.put('reviews', r.booking, r, r.salon));
     this.setKv('settings', SEED.settings);
     return { password: pw, users: ['customer@beautybeauty.test', 'salon@beautybeauty.test', 'admin@beautybeauty.test'] };
   }
@@ -244,9 +250,14 @@ export class Store {
   /** Every branch this account can work in, with the role it holds there. */
   branchesFor(userId) {
     const salons = this.all('salons').reverse(), names = new Map(this.all('businesses').map((b) => [b.id, b.name]));
-    return this.memberships(userId).flatMap((m) => salons
+    return this.memberships(userId).flatMap((m) => {
+      // The main branch comes first, so it is the one a seller lands in.
+      const main = this.mainBranch(this.business(m.businessId), salons);
+      return salons
       .filter((s) => s.businessId === m.businessId && (m.branches === 'all' || m.branches.includes(s.__id)))
-      .map((s) => ({ salon: s.__id, name: s.name, businessId: m.businessId, business: names.get(m.businessId) || '', role: m.role })));
+      .sort((x, y) => (y.__id === main) - (x.__id === main))
+      .map((s) => ({ salon: s.__id, name: s.name, businessId: m.businessId, business: names.get(m.businessId) || '', role: m.role }));
+    });
   }
   /**
    * The same person acting as a customer, in one branch, or as an admin. `want` is what they last picked;
@@ -274,14 +285,32 @@ export class Store {
     const members = () => this.all('memberships').filter((m) => m.businessId === businessId && m.active);
     const branchIds = () => this.all('salons').filter((s) => s.businessId === businessId).map((s) => s.__id);
     if (action === 'branches') {
-      const name = clip(input.name, 80).trim(), area = clip(input.area, 60).trim();
-      if (!name || !area) throw new Error('Enter the branch name and area.');
-      if (this.all('salons').some((s) => s.businessId === businessId && s.name.toLowerCase() === name.toLowerCase())) throw new Error('This business already has a branch with that name.');
+      const business = this.business(businessId);
+      // Fix the main branch before a second one exists, so adding a branch never moves it.
+      if (!business.mainBranch) this.saveBusiness(businessId, { mainBranch: this.mainBranch(business, this.all('salons')) });
+      const name = clip(input.name, 80).trim() || business.name, area = clip(input.area, 60).trim();
+      if (!area) throw new Error('Enter the branch name and area.');
+      // A registered business enters the whole branch; the shorter form only names it.
+      const details = business.requiresDocs || input.address ? cleanBranch(input) : { area };
+      if (this.all('salons').some((s) => s.businessId === businessId && s.name.toLowerCase() === name.toLowerCase() && String(s.area).toLowerCase() === area.toLowerCase())) throw new Error('This business already has a branch with that name.');
       if (branchIds().length >= 20) throw new Error('A business can have up to 20 branches here.');
       const id = 's-' + rid('', 6).toLowerCase();
-      this.put('salons', id, { id, businessId, name, area, distance: '—', photo: 'salon', rating: 0, approved: false, verification: 'Submitted', listing: 'Unlisted', description: 'New branch — awaiting verification.' });
-      this.audit(user, 'Branch added', id, name);
+      this.put('salons', id, { id, businessId, name, ...details, distance: '—', photo: 'salon', rating: 0, approved: false, verification: business.requiresDocs ? 'Draft' : 'Submitted', listing: 'Unlisted', description: business.description || 'New branch — awaiting verification.' }, null);
+      this.audit(user, 'Branch added', id, area);
       return { salon: id };
+    }
+    if (action === 'branches/main') {
+      if (!branchIds().includes(input.salon)) throw new Error('That branch is not part of this business.');
+      this.saveBusiness(businessId, { mainBranch: input.salon });
+      this.audit(user, 'Main branch changed', input.salon);
+      return {};
+    }
+    if (action === 'profile') {
+      const next = cleanBusiness(input);
+      this.saveBusiness(businessId, next);
+      for (const s of this.all('salons').filter((s) => s.businessId === businessId)) this.put('salons', s.__id, { ...this.strip(s), name: next.name, description: next.description }, s.__salon, s.__owner);
+      this.audit(user, 'Business changed', businessId, next.name);
+      return {};
     }
     if (action === 'members') {
       const email = String(input.email || '').trim().toLowerCase(), name = clip(input.name, 80).trim();
@@ -315,6 +344,118 @@ export class Store {
     }
     throw new Error('Unknown action.');
   }
+  // ---------- salon registration and verification ----------
+  business(id) { return this.all('businesses').find((b) => b.id === id) || { id, name: '' }; }
+  saveBusiness(id, patch) { this.put('businesses', id, { ...this.strip(this.business(id)), ...patch }); }
+  /** Each business has exactly one main branch: the one chosen, or else its first. */
+  mainBranch(business, salons) {
+    const mine = salons.filter((s) => s.businessId === business.id);
+    return (mine.find((s) => s.id === business.mainBranch) || mine.sort((a, b) => (a.id < b.id ? -1 : 1))[0])?.id;
+  }
+  withBusiness(salons) {
+    const businesses = new Map(this.all('businesses').map((b) => [b.id, b]));
+    const mains = new Map([...businesses.values()].map((b) => [b.id, this.mainBranch(b, salons)]));
+    return salons.map((s) => ({ ...s, category: businesses.get(s.businessId)?.category || s.category || 'Beauty salon', main: mains.get(s.businessId) === s.id }));
+  }
+  /** Sends a one-time code. No SMS provider is connected, so the demo hands the code back to show on screen. */
+  sendOtp(phone) {
+    if (!validPhone(phone)) throw new Error('Enter a valid phone number.');
+    const code = String(100000 + (randomBytes(4).readUInt16BE() * 13) % 900000);
+    this.setKv('otp:' + cleanPhone(phone), { hash: sha(code), expires: Date.now() + 5 * 60000, tries: 0 });
+    return { demoCode: code };
+  }
+  useOtp(phone, code) {
+    const key = 'otp:' + cleanPhone(phone), otp = this.getKv(key);
+    if (!otp || otp.expires < Date.now() || otp.tries >= 5) throw new Error('That code has expired. Send a new one.');
+    if (sha(String(code ?? '').trim()) !== otp.hash) { this.setKv(key, { ...otp, tries: otp.tries + 1 }); throw new Error('That code is not right.'); }
+    this.setKv(key, { ...otp, expires: 0 });
+  }
+  /**
+   * Account, business and main branch in one step. The salon starts as a Draft: documents are added and sent for
+   * review from the salon app, so an owner who stops halfway loses nothing. `user` is set when already signed in.
+   */
+  registerSalon(input = {}, user = null) {
+    const business = cleanBusiness(input.business), branch = cleanBranch(input.branch), phone = cleanPhone(input.phone);
+    if (user?.role === 'admin') throw new Error('Platform admin accounts cannot own a salon.');
+    const name = user ? user.name : clip(input.name, 80).trim(), email = user ? user.email : String(input.email || '').trim().toLowerCase();
+    if (!user) {
+      if (!name) throw new Error('Enter your full name.');
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 120) throw new Error('Enter a valid email address.');
+      if (String(input.password || '').length < 8) throw new Error('Password must be at least 8 characters.');
+      if (this.userByEmail(email)) throw new Error('An account with this email already exists. Sign in first, then register your salon.');
+    }
+    this.useOtp(phone, input.otp);
+    const salonId = 's-' + rid('', 6).toLowerCase(), businessId = 'biz-' + salonId, userId = user?.id || rid('u-', 10);
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      if (!user) this.q('INSERT INTO users(id,email,name,role,pw,created) VALUES(?,?,?,?,?,?)').run(userId, email, name, 'customer', hashPassword(String(input.password)), new Date().toISOString());
+      this.q('UPDATE users SET name=?,email=?,phone=? WHERE id=?').run(name, email, phone, userId);
+      this.put('businesses', businessId, { id: businessId, ...business, mainBranch: salonId, requiresDocs: true, createdAt: new Date().toISOString() });
+      this.put('salons', salonId, { id: salonId, businessId, name: business.name, description: business.description, ...branch, distance: '—', photo: 'salon', rating: 0, approved: false, verification: 'Draft', listing: 'Unlisted' }, null);
+      this.addMember(businessId, userId, 'owner', 'all');
+      this.audit({ id: userId, name, role: 'seller', salon: salonId }, 'Salon registered', salonId, `${business.name}, ${branch.area}`);
+      this.db.exec('COMMIT');
+    } catch (e) { try { this.db.exec('ROLLBACK'); } catch {} throw e; }
+    return { salon: salonId, userId };
+  }
+  /** Documents that belong to one branch: its own, plus the ones shared by the whole business. */
+  documentsFor(salon) {
+    return this.all('documents').filter((d) => d.salonId === salon.id || (d.scope === 'business' && d.businessId === salon.businessId));
+  }
+  missingDocuments(salon) {
+    const business = this.business(salon.businessId);
+    if (!business.requiresDocs) return [];
+    const have = new Set(this.documentsFor(salon).filter((d) => d.status === 'Uploaded').map((d) => d.type));
+    return docTypesFor(business.legal).filter((t) => t.required && !have.has(t.id)).map((t) => t.id);
+  }
+  /** `bytes` is the decoded file. The static demo passes keep=false and stores only its name and size. */
+  addDocument(user, { type, name }, bytes, keep = true) {
+    if (user.role !== 'seller' || !MEMBER_ROLES[user.memberRole]?.includes('team')) throw new Error('Only a business owner can upload documents.');
+    const salon = this.all('salons').find((s) => s.id === user.salon);
+    const kind = docTypesFor(this.business(user.businessId).legal).find((t) => t.id === type);
+    if (!salon || !kind) throw new Error('Choose which document this is.');
+    const mime = checkDocument(bytes);
+    // The earlier version stays in the history, so what an admin reviewed is never overwritten.
+    for (const d of this.documentsFor(salon)) if (d.type === type && ['Uploaded', 'Rejected'].includes(d.status)) this.put('documents', d.id, { ...this.strip(d), status: 'Replaced' }, d.__salon);
+    if (this.documentsFor(salon).filter((d) => d.type === type).length >= 10) throw new Error('This document has been replaced too many times. Contact support.');
+    const id = 'DOC-' + rid('', 8);
+    this.put('documents', id, { id, salonId: salon.id, businessId: user.businessId, scope: kind.scope, type, name: clip(name, 120) || 'document', mime, size: bytes.length, status: 'Uploaded', at: new Date().toISOString(), stored: keep }, salon.id);
+    if (keep) this.put('files', id, { data: Buffer.from(bytes).toString('base64') }, salon.id);
+    this.audit(user, 'Document uploaded', salon.id, `${kind.label}: ${clip(name, 80)}`);
+    return { id };
+  }
+  removeDocument(user, { id }) {
+    if (user.role !== 'seller' || !MEMBER_ROLES[user.memberRole]?.includes('team')) throw new Error('Only a business owner can remove documents.');
+    const doc = this.all('documents').find((d) => d.id === id && d.businessId === user.businessId);
+    const salon = this.all('salons').find((s) => s.id === doc?.salonId);
+    if (!doc || doc.status !== 'Uploaded') throw new Error('That document cannot be removed.');
+    if (!['Draft', 'More info required', 'Rejected'].includes(salonStatus(salon).verification)) throw new Error('This document is already with the reviewer. Upload a newer one instead.');
+    this.put('documents', id, { ...this.strip(doc), status: 'Removed' }, doc.__salon);
+    return {};
+  }
+  rejectDocument(user, { id, reason }) {
+    if (user.role !== 'admin' || !ADMIN_ROLES[this.adminRole(user.id)]?.includes('salons')) throw new Error('Your admin role cannot review documents.');
+    const doc = this.all('documents').find((d) => d.id === id && d.status === 'Uploaded');
+    const why = clip(reason, 300).trim();
+    if (!doc) throw new Error('That document is not waiting for review.');
+    if (!why) throw new Error('Give a reason, so the owner knows what to upload instead.');
+    this.put('documents', id, { ...this.strip(doc), status: 'Rejected', reason: why }, doc.__salon);
+    const salon = this.all('salons').find((s) => s.id === doc.salonId), state = salonStatus(salon);
+    if (['Submitted', 'Under review'].includes(state.verification)) this.put('salons', salon.id, { ...this.strip(salon), verification: 'More info required', reason: why }, null);
+    const label = DOC_TYPES.find((t) => t.id === doc.type).label;
+    this.put('notifs', rid('N'), { role: 'seller', text: `Upload your ${label} again: ${why}`, read: false, salon: salon.id }, null, null, Date.now());
+    this.audit(user, 'Document rejected', salon.id, `${label}: ${why}`);
+    return {};
+  }
+  /** The file itself, for the reviewing admin or the business owner. Nobody else can reach it. */
+  documentFile(user, id) {
+    const doc = this.all('documents').find((d) => d.id === id);
+    const allowed = doc && (user.role === 'admin' ? ADMIN_ROLES[this.adminRole(user.id)]?.includes('salons') : user.role === 'seller' && doc.businessId === user.businessId && MEMBER_ROLES[user.memberRole]?.includes('team'));
+    const file = allowed && this.all('files').find((f) => f.__id === id);
+    if (!file) return null;
+    if (user.role === 'admin') this.audit(user, 'Document opened', doc.salonId, doc.name);
+    return { name: doc.name, mime: doc.mime, data: file.data };
+  }
   /** What the app needs to show the role switcher, and the team list for owners. */
   workspace(user) {
     if (user.role === 'admin') {
@@ -327,7 +468,8 @@ export class Store {
       const u = this.userById(m.userId);
       return { userId: m.userId, name: u?.name || '', email: u?.email || '', role: m.role, branches: m.branches, me: m.userId === user.id };
     }) : [];
-    return { branches, caps, memberRole: user.memberRole || '', team };
+    const business = caps.includes('team') ? (({ __id, __owner, __salon, __at, ...b }) => b)(this.business(user.businessId)) : null;
+    return { branches, caps, memberRole: user.memberRole || '', team, business };
   }
   categories() { return this.getKv('categories', DEFAULT_CATEGORIES); }
   /** Append-only record of privileged actions. Nothing in the API can edit or delete it. */
@@ -440,12 +582,12 @@ export class Store {
     this.expireHolds();
     const role = user.role, me = user.id;
     const D = (c) => this.all(c);
-    const salons = D('salons').map((s) => ({ ...this.strip(s), ...salonStatus(s) })).reverse();
+    const salons = this.withBusiness(D('salons').map((s) => ({ ...this.strip(s), ...salonStatus(s) }))).reverse();
     const services = D('services').map((s) => this.strip(s)).reverse();
     // Why someone is away is for their own salon and the platform, not for customers or other salons.
     const bare = (list) => list?.map(({ reason, ...x }) => x);
     const staff = D('staff').map((s) => this.strip(s)).reverse()
-      .map((s) => (role === 'admin' || (role === 'seller' && s.salon === user.salon) ? s : { ...s, leave: bare(s.leave), blocks: bare(s.blocks) }));
+      .map((s) => (role === 'admin' || (role === 'seller' && s.salon === user.salon) ? s : { ...s, phone: undefined, leave: bare(s.leave), blocks: bare(s.blocks) }));
     const schedule = role === 'customer' ? null : this.scheduleBooks(), nowMin = this.nowMin();
     const policyNow = this.getKv('settings', SEED.settings);
     const bookingsAll = D('bookings');
@@ -472,7 +614,10 @@ export class Store {
       .map((i) => ({ ...this.strip(i), status: caseStatus(i.status), owner: i.__owner === me ? 'demo' : i.__owner }))
       .map((i) => { if (role !== 'customer' && !(role === 'seller' && i.owner === user.salon)) delete i.detail; if (role !== 'admin') delete i.notes; return i; });
     // Hidden reviews stay visible to their author and salon so they can appeal.
-    const reviews = D('reviews').filter((r) => role === 'admin' || !r.hidden || r.__owner === me || (role === 'seller' && r.__salon === user.salon)).map((r) => this.strip(r));
+    const visit = new Map(bookingsAll.map((b) => [b.id, b]));
+    // A review counts for whoever did the work on that visit.
+    const reviews = D('reviews').filter((r) => role === 'admin' || !r.hidden || r.__owner === me || (role === 'seller' && r.__salon === user.salon))
+      .map((r) => ({ ...this.strip(r), staff: r.staff || [...new Set((visit.get(r.booking)?.items || []).map((i) => i.staff))] }));
     const ledger = D('ledger').filter((l) => role === 'admin' || visBookingIds.has(l.booking)).map((l) => this.strip(l));
     const waitlist = D('waitlist').filter((w) => role === 'admin' || (role === 'seller' && w.__salon === user.salon)).map((w) => this.strip(w));
     const notifs = D('notifs').filter((n) => n.role === role && (role === 'admin' || (role === 'seller' ? n.salon === user.salon : n.user === me)))
@@ -490,6 +635,10 @@ export class Store {
     const can = (cap) => role !== 'seller' || MEMBER_ROLES[user.memberRole || 'owner'].includes(cap);
     return {
       workspace: this.workspace(user),
+      onboarding: ONBOARDING,
+      // Verification papers are for the business owner and the reviewing admin only.
+      documents: role === 'admin' || (role === 'seller' && MEMBER_ROLES[user.memberRole || 'owner'].includes('team'))
+        ? D('documents').filter((d) => role === 'admin' || d.businessId === user.businessId).map((d) => this.strip(d)) : [],
       // A salon learns that one of its bookings has an open complaint, never what the customer wrote.
       complaints: role === 'seller' ? D('issues').filter((i) => i.booking && i.__owner !== user.salon && !['Resolved', 'Closed'].includes(caseStatus(i.status)) && visBookingIds.has(i.booking)).map((i) => ({ id: i.id, booking: i.booking, status: caseStatus(i.status) })) : [],
       clients: role === 'seller' && can('clients') ? this.clients(user.salon, bookingsAll).map(({ note, noteHistory, ...c }) => c) : [],
@@ -512,7 +661,7 @@ export class Store {
     TODAY = realToday();
     this.expireHolds();
     const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
-    const salons = this.all('salons').filter((s) => salonStatus(s).approved).reverse().map((s) => ({ ...pick(s, PUBLIC_SALON), approved: true }));
+    const salons = this.withBusiness(this.all('salons')).filter((s) => salonStatus(s).approved).reverse().map((s) => ({ ...pick(s, PUBLIC_SALON), approved: true }));
     const listed = new Set(salons.map((s) => s.id));
     const offered = (coll, keys) => this.all(coll).filter((x) => listed.has(x.salon) && x.active).reverse().map((x) => pick(x, keys));
     const span = (list, keys) => (list || []).map((x) => pick(x, keys)); // never why someone is away
@@ -523,7 +672,7 @@ export class Store {
       items: b.items.map((x) => ({ service: '', name: '', staff: x.staff, start: x.start, end: x.end, price: 0, resource: x.resource })),
     }));
     return {
-      salons, services: offered('services', PUBLIC_SERVICE), staff, bookings, categories: this.categories(),
+      salons, services: offered('services', PUBLIC_SERVICE), staff, bookings, categories: this.categories(), onboarding: ONBOARDING,
       settings: pick(this.getKv('settings', SEED.settings), ['cancelHours', 'deposit', 'bufferMin', 'maxDays', 'timeZone']),
       profile: { name: 'Guest', email: 'guest', phone: '', prefs: {} }, concierge: { enabled: false }, workspace: { branches: [] }, adminRole: '', seller: '',
       coupons: [], issues: [], reviews: [], ledger: [], waitlist: [], notifs: [], favorites: [], complaints: [], clients: [], refunds: [], payouts: [], priceHistory: [], accessLog: [], audit: [], balances: {}, evalRun: null, evalHistory: [],
@@ -822,6 +971,7 @@ export class Store {
         if (old && old.salon !== s.salon) continue;
         if (!(minOK(s.start) && minOK(s.end) && s.start < s.end && minOK(s.breakStart) && minOK(s.breakEnd) && Array.isArray(s.skills) && typeof s.name === 'string' && s.name.trim())) { err('Invalid staff details.'); continue; }
         const n = { id: s.id, salon: s.salon, name: clip(s.name, 80), photo: clip(s.photo || old?.photo || 'portrait1', 20), skills: s.skills.filter((x) => this.categories().includes(x)), start: s.start, end: s.end, breakStart: s.breakStart, breakEnd: s.breakEnd, active: !!s.active };
+        for (const [k, max] of [['role', 40], ['phone', 30]]) { const v = clip(s[k] ?? old?.[k], max).trim(); if (v) n[k] = v; }
         // Individually assigned services, weekly days off, leave and blocked time. Left out means unchanged.
         const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d);
         const rows = (k) => (Array.isArray(s[k]) ? s[k].slice(0, 100) : old?.[k] || []);
@@ -875,9 +1025,14 @@ export class Store {
           Object.assign(next, { name: clip(s.name, 80).trim() || old.name, description: clip(s.description, 500) });
           for (const [k, max] of [['phone', 30], ['email', 120], ['address', 200], ['policyText', 1000]]) if (typeof s[k] === 'string') next[k] = clip(s[k], max).trim();
           if (['instant', 'request'].includes(s.confirmMode)) next.confirmMode = s.confirmMode;
+          if (typeof s.area === 'string' && s.area.trim()) next.area = clip(s.area, 60).trim();
+          if (isNum(s.lat) && isNum(s.lng) && Math.abs(s.lat) <= 90 && Math.abs(s.lng) <= 180) Object.assign(next, { lat: s.lat, lng: s.lng });
           if (minOK(s.openTime) && minOK(s.closeTime) && s.openTime < s.closeTime) Object.assign(next, { openTime: s.openTime, closeTime: s.closeTime });
           if ([15, 30, 60].includes(s.slotStep)) next.slotStep = s.slotStep;
-          if (s.verification === 'Submitted' && ['Draft', 'More info required', 'Rejected'].includes(before.verification)) { next.verification = 'Submitted'; this.audit(user, 'Submitted for verification', old.id); }
+          if (s.verification === 'Submitted' && ['Draft', 'More info required', 'Rejected'].includes(before.verification)) {
+            if (this.missingDocuments(old).length) err('Upload the required documents before sending your salon for review.');
+            else { next.verification = 'Submitted'; this.audit(user, 'Submitted for verification', old.id); }
+          }
           if (Array.isArray(s.closedDays)) next.closedDays = [...new Set(s.closedDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].slice(0, 6);
         }
         else continue;
