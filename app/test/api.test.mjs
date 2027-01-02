@@ -868,7 +868,9 @@ test('a visitor gets approved salons, services and open times, and nothing perso
   const approved = S.salons.map((s) => s.id);
   assert.ok(approved.length && approved.length < all.length, 'unapproved salons are left out');
   for (const list of [S.services, S.staff, S.bookings]) assert.ok(list.every((x) => approved.includes(x.salon)));
-  for (const key of ['coupons', 'issues', 'reviews', 'ledger', 'waitlist', 'notifs', 'favorites', 'clients', 'complaints', 'refunds', 'payouts', 'audit', 'accessLog']) assert.deepEqual(S[key], [], key);
+  assert.ok(S.reviews.length, 'reviews are public');
+  assert.ok(S.reviews.every((r) => approved.includes(r.salon) && Object.keys(r).sort().join() === 'rating,salon,staff,text'), 'no author and no visit id');
+  for (const key of ['coupons', 'issues', 'ledger', 'waitlist', 'notifs', 'favorites', 'clients', 'complaints', 'refunds', 'payouts', 'audit', 'accessLog']) assert.deepEqual(S[key], [], key);
   assert.ok(S.bookings.length, 'taken times are still known');
   for (const b of S.bookings) {
     assert.match(b.id, /^busy-\d+$/);
