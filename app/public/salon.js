@@ -244,11 +244,16 @@ async function shareProfile(kind, id, title) {
     if (e.name !== 'AbortError') openModal('Share this profile', field('Copy this link', input('share-link', url.href)));
   }
 }
-const shareButton = (kind, id, title) => `<button type="button" class="btn alt small" data-title="${esc(title)}" onclick="shareProfile('${kind}','${id}',this.dataset.title)">Share</button>`;
+/** The row under the header: back on the left and, for a profile that can be shared, the share icon on the right. */
+function topBar(back, share) {
+  if (!share) return back;
+  const [kind, id, title] = share;
+  return `<div class="row between">${back}<button type="button" class="backbtn" aria-label="Share ${esc(title)}" data-title="${esc(title)}" onclick="shareProfile('${kind}','${id}',this.dataset.title)">${icon('share')}</button></div>`;
+}
 function salonHead(s) {
   const branches = siblings(s).filter((x) => role !== 'customer' || x.approved);
   return `<div class="salon-head"><h1>${esc(s.name)}</h1><p class="muted">${esc(s.category || 'Beauty salon')}</p><p>${esc(s.description)}</p>`
-    + `<div class="row wrap">${pill(ratingLabel(salonReviews(s.id)))}${s.approved ? shareButton('salon', s.id, `${s.name}, ${s.area}`) : ''}</div></div>`
+    + `<div class="row wrap">${pill(ratingLabel(salonReviews(s.id)))}</div></div>`
     + (branches.length > 1 ? `<div class="branches" role="group" aria-label="Branches">${branches.map((b) => `<button type="button" class="${b.id === s.id ? 'on' : ''}" aria-pressed="${b.id === s.id}" onclick="openBranch('${b.id}')"><b>${esc(b.area)}</b><small>${b.main ? 'Main branch' : 'Branch'}</small></button>`).join('')}</div>` : '');
 }
 function salonTabs(s, owner) {
@@ -309,7 +314,7 @@ async function makeMain(id) { if (await postAccount('business/branches/main', { 
 
 function mySalonPage() {
   const s = salon(S.seller), owner = allowed('team');
-  return `${button(icon('back') + ' Settings', "go('profile')", 'backbtn')}${gallery(s)}${salonHead(s)}${owner ? ownershipCard() : ''}<section class="section">${salonTabs(s, true)}</section>`;
+  return `${topBar(button(icon('back') + ' Settings', "go('profile')", 'backbtn'), s.approved && ['salon', s.id, `${s.name}, ${s.area}`])}${gallery(s)}${salonHead(s)}${owner ? ownershipCard() : ''}<section class="section">${salonTabs(s, true)}</section>`;
 }
 
 /** What is left before a new salon can take bookings. */
@@ -342,15 +347,15 @@ function staffPage() {
   const a = staff(staffId);
   if (!a) { return '<div class="empty">That team member is no longer listed.</div>'; }
   const own = role === 'seller' && a.salon === S.seller, reviews = ratingsFor(a.id);
-  const tabs = [['services', 'Services'], ['hours', 'Working hours'], ['reviews', 'Ratings and reviews']];
+  const tabs = [['services', 'Services'], ['hours', 'Working hours'], ['reviews', 'Reviews']];
   if (!tabs.some(([id]) => id === staffTab)) staffTab = 'services';
   const panel = {
     services: () => staffServiceList(a),
     hours: () => staffHours(a),
     reviews: () => reviewsPanel(reviews),
   }[staffTab]();
-  return `${button(icon('back') + (own ? ' Team' : ' Salon'), own ? "go('team')" : "go('salon')", 'backbtn')}`
-    + `<section class="card stack person-head">${img(a.photo, 'avatar huge', a.name)}<h1>${esc(a.name)}</h1><p class="muted">${esc(a.role || a.skills.join(' · '))} · ${esc(salon(a.salon)?.area || '')}</p><b>${ratingLabel(reviews)}</b>${salon(a.salon)?.approved && a.active ? shareButton('staff', a.id, `${a.name}, ${salon(a.salon).name}`) : ''}${own && a.phone ? `<a href="tel:${esc(a.phone)}">${esc(a.phone)}</a>` : ''}${own && allowed('catalogue') ? button('Edit details, services and schedule', `staffModal('${a.id}')`, 'btn alt') : ''}</section>`
+  return `${topBar(button(icon('back') + (own ? ' Team' : ' Salon'), own ? "go('team')" : "go('salon')", 'backbtn'), salon(a.salon)?.approved && a.active && ['staff', a.id, `${a.name}, ${salon(a.salon).name}`])}`
+    + `<section class="card stack person-head">${img(a.photo, 'avatar huge', a.name)}<h1>${esc(a.name)}</h1><p class="muted">${esc(a.role || a.skills.join(' · '))} · ${esc(salon(a.salon)?.area || '')}</p><b>${ratingLabel(reviews)}</b>${own && a.phone ? `<a href="tel:${esc(a.phone)}">${esc(a.phone)}</a>` : ''}${own && allowed('catalogue') ? button('Edit details, services and schedule', `staffModal('${a.id}')`, 'btn alt') : ''}</section>`
     + `<section class="section"><div class="tabs" role="tablist">${tabs.map(([id, t]) => `<button type="button" role="tab" aria-selected="${staffTab === id}" onclick="setStaffTab('${id}')">${t}</button>`).join('')}</div><div role="tabpanel">${panel}</div></section>`;
 }
 
