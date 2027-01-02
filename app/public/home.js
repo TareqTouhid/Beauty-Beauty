@@ -77,21 +77,25 @@ function homeHeader(unread) {
     + '</div>';
 }
 function homeCard(s) {
-  const price = homePrice(s.id);
+  const price = homePrice(s.id), reviews = salonReviews(s.id);
   return `<button type="button" class="card cx-card" onclick="openHomeBranch('${s.id}')">${img(s.photo, 'cx-photo', '')}<span class="cx-body">`
-    + `<b class="cx-name">${esc(s.name)}</b><span class="cx-area">${esc(s.area)}${Number.isFinite(locDistance(s.id)) ? ' · ' + kmTo(s.id) : ''}</span>`
-    + `<span class="cx-rating">${shortRating(salonReviews(s.id))}</span>`
-    + `<span class="cx-price">${Number.isFinite(price) ? `${HOME.service ? esc(HOME.service) : 'From'} <b>${money(price)}</b>` : 'Price unavailable'}</span></span></button>`;
+    + `<span class="cx-who"><b class="cx-name">${esc(s.name)}</b><span class="cx-area">${esc(s.area)}${Number.isFinite(locDistance(s.id)) ? ' · ' + kmTo(s.id) : ''}</span></span>`
+    + `<span class="cx-worth"><span class="cx-rating">${reviews.length ? `<b>★ ${average(reviews)}</b> (${reviews.length})` : 'New'}</span>`
+    + `<span class="cx-price">${Number.isFinite(price) ? `${HOME.service ? esc(HOME.service) : 'From'} <b>${money(price)}</b>` : 'Price unavailable'}</span></span></span></button>`;
 }
+/** The next visit, as the previous Home showed it: service and specialist beside the date and times. */
 function homeAppointment() {
   const b = ME.guest ? null : S.bookings.filter((x) => x.owner === 'demo' && isUpcoming(x)).sort(soonest)[0];
   if (!b) return '';
-  const s = salon(b.salon);
-  return `<button type="button" class="card cx-appt" onclick="bookingDetail('${b.id}')"><span class="row between"><b>Your upcoming appointment</b>${pill(b.status, statusColor(b.status))}</span>`
-    + `<span>${esc(s.name)} · ${esc(s.area)}</span><small>${esc(b.items.map((i) => i.name).join(' + '))} · ${pretty(b.date)} · ${fmt(b.start)}</small></button>`;
+  const s = salon(b.salon), a = staff(b.items[0].staff);
+  return `<article class="bench-upcoming cx-appt"><div class="summary"><span class="label">Upcoming appointment</span><h3>${esc(b.items.map((i) => i.name).join(' + '))}</h3><small>${esc(s.name)} · ${esc(s.area)}</small>`
+    + `<div class="person">${img(a?.photo || 'portrait1', 'avatar', 'Specialist')}<div><b>${esc(a?.name || 'Your specialist')}</b><small>${esc(b.status)}</small></div></div></div>`
+    + `<button type="button" class="detail" aria-label="Open your appointment" onclick="bookingDetail('${b.id}')"><b>${pretty(b.date)}</b><div class="times"><b>${fmt(b.start)}</b><small>${b.end - b.start} min</small><b>${fmt(b.end)}</b></div>`
+    + `<div class="price"><i>${icon('money')}</i><b>${money(b.total)}</b></div></button></article>`;
 }
 function homeMap(list) {
-  const points = list.map((s) => ({ ...(salonCoords[s.id] || { lat: s.lat, lng: s.lng }), id: s.id, name: s.name, area: s.area })).filter((p) => p.lat !== undefined && locDistance(p.id) < 50);
+  const points = homePoints(list);
+  if (typeof queueMicrotask === 'function') queueMicrotask(mountHomeMap);
   const all = [selectedLocation, ...points], lats = all.map((p) => p.lat), lngs = all.map((p) => p.lng);
   const pos = (p) => `left:${12 + 76 * (p.lng - Math.min(...lngs)) / Math.max(0.01, Math.max(...lngs) - Math.min(...lngs))}%;top:${84 - 66 * (p.lat - Math.min(...lats)) / Math.max(0.01, Math.max(...lats) - Math.min(...lats))}%`;
   const control = HOME.expanded
@@ -101,7 +105,55 @@ function homeMap(list) {
     + `<div class="map-user" style="${pos(selectedLocation)}" title="Your selected location"></div>`
     + points.map((p) => `<button class="map-marker" style="${pos(p)}" aria-label="Open ${esc(p.name)}, ${esc(p.area)}" onclick="openHomeBranch('${p.id}')"><i></i><span>${esc(p.area)}</span></button>`).join('')
     + (points.length ? '' : '<span class="cx-mapnote">No salons to show near this area.</span>')
-    + `</div>${control}</div>`;
+    + `<div class="cx-streets"></div></div>${control}</div>`;
+}
+const homePoints = (list) => list.map((s) => ({ ...(salonCoords[s.id] || { lat: s.lat, lng: s.lng }), id: s.id, name: s.name, area: s.area }))
+  .filter((p) => p.lat !== undefined && locDistance(p.id) < 50);
+
+// ---------- the street map ----------
+const HOME_TILES = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+let homeStreets = null, homeLeafletAsked = false;
+/** Leaflet is fetched the first time somebody looks at the map. Without it, the drawn map stays. */
+function loadLeaflet() {
+  if (homeLeafletAsked || !document.head) return;
+  homeLeafletAsked = true;
+  const css = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'vendor/leaflet.css' });
+  const js = Object.assign(document.createElement('script'), { src: 'vendor/leaflet.js', onload: mountHomeMap, onerror: () => { homeLeafletAsked = false; } });
+  document.head.append(css, js);
+}
+/** One map, kept between renders and moved into the new screen, so panning and zoom survive. */
+function mountHomeMap() {
+  const slot = document.querySelector?.('.cx-streets');
+  if (!slot) return;
+  const L = window.L;
+  if (!L) return loadLeaflet();
+  if (!homeStreets) {
+    const node = Object.assign(document.createElement('div'), { className: 'cx-leaflet', dir: 'ltr' });
+    slot.append(node);
+    const map = L.map(node, { zoomControl: false });
+    let loaded = false;
+    L.tileLayer(HOME_TILES, { maxZoom: 19, referrerPolicy: 'origin', attribution: '© OpenStreetMap contributors' })
+      .on('tileload', () => { loaded = true; node.classList.remove('notiles'); })
+      .on('tileerror', () => { if (!loaded) node.classList.add('notiles'); }).addTo(map);
+    L.control.zoom({ position: 'topleft' }).addTo(map);
+    homeStreets = { node, map, pins: L.layerGroup().addTo(map), shown: '' };
+  } else slot.append(homeStreets.node);
+  const { map, pins } = homeStreets;
+  slot.closest('.cx-map').classList.add('live');
+  map.invalidateSize();
+  const points = homePoints(homeResults()), here = [selectedLocation.lat, selectedLocation.lng];
+  const wanted = [here, HOME.service, HOME.expanded, ...points.map((p) => p.id)].join();
+  if (wanted === homeStreets.shown) return;
+  homeStreets.shown = wanted;
+  pins.clearLayers();
+  // The view comes first: a marker has no element until the map has one.
+  map.fitBounds([here, ...points.map((p) => [p.lat, p.lng])], { padding: [48, 48], maxZoom: 14 });
+  L.marker(here, { icon: L.divIcon({ className: 'cx-here', iconSize: [16, 16] }), interactive: false, keyboard: false }).addTo(pins);
+  for (const p of points) {
+    const price = homePrice(p.id), label = `${p.name}, ${p.area}`;
+    L.marker([p.lat, p.lng], { title: label, icon: L.divIcon({ className: 'cx-pinwrap', iconSize: null, html: `<span class="cx-pin">${Number.isFinite(price) ? money(price) : esc(p.area)}</span>` }) })
+      .on('click', () => openHomeBranch(p.id)).on('keypress', (e) => { if (e.originalEvent.key === 'Enter') openHomeBranch(p.id); }).addTo(pins).getElement()?.setAttribute('aria-label', 'Open ' + label);
+  }
 }
 function homePage() {
   const list = homeResults(), gated = homeGated(), map = HOME.view === 'map', count = list.length;
@@ -113,14 +165,14 @@ function homePage() {
     + `<section class="cx-tiles" aria-label="Services">${HOME_SERVICES.map(([key, label, , path]) => `<button type="button" class="cx-tile" aria-pressed="${HOME.service === key}" onclick="homeTile('${key}')"><span><svg viewBox="0 0 24 24" aria-hidden="true">${path}</svg></span>${label}</button>`).join('')}</section>`
     + draftCard() + homeAppointment()
     + `<section class="cx-results"><div class="cx-results-head"><div><h2>Salons around you</h2><small role="status">Showing ${count} salon${count === 1 ? '' : 's'}${tile ? ' for ' + tile[0] : ''}</small></div>`
-    + `<button type="button" class="btn alt small${filtersOn ? ' on' : ''}" onclick="openHomeFilters()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 12h10m-7 5h4"/></svg>Filter</button></div>`
+    + `<button type="button" class="cx-filterbtn${filtersOn ? ' on' : ''}" aria-label="Filter" title="Filter" onclick="openHomeFilters()"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h10m4 0h4M3 17h4m4 0h10"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg></button></div>`
     + `<div class="tabs" role="tablist" aria-label="Salon results view">${tab('list', 'List view')}${tab('map', 'Map view')}</div>`
     + (map ? homeMap(list)
-      : (count ? `<div class="cx-list">${(ME.guest ? list : list.slice(0, HOME.limit)).map(homeCard).join('')}</div>` : `<div class="empty">No salons match.<br>${button('Clear search and filters', 'homeReset()', 'btn small')}</div>`)
+      : (count ? `<div class="cx-list${gated ? ' gated' : ''}">${(ME.guest ? list : list.slice(0, HOME.limit)).map(homeCard).join('')}</div>` : `<div class="empty">No salons match.<br>${button('Clear search and filters', 'homeReset()', 'btn small')}</div>`)
         + (gated ? `<div class="cx-gate${count ? ' faded' : ''}"><button type="button" class="btn wide" onclick="homeRegister()">Register to discover all salons</button></div>` : '')
         + (ME.guest ? `<div class="card cx-owner"><b>Are you a salon owner?</b><p>Bring your salon to Beauty Beauty and meet your next customers.</p>${button('List your salon', 'startRegistration()', 'btn alt wide')}</div>` : ''))
     + '</section>'
-    + (HOME.expanded ? '' : `<button type="button" class="cx-ai" aria-label="AI Concierge" onclick="go('concierge')">${icon('spark')}</button>`)
+    + (HOME.expanded ? '' : `<button type="button" class="cx-ai" aria-label="AI Concierge" onclick="go('concierge')"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3c1 5 4 8 9 9-5 1-8 4-9 9-1-5-4-8-9-9 5-1 8-4 9-9Z"/></svg></span></button>`)
     + '</div>';
 }
 /** A signed-in customer gets the next branches as they reach the end of the list. */
@@ -148,13 +200,36 @@ function applyHomeFilters() {
   homeFilterDraft = null;
   go('home');
 }
+/** The slider's ends: the cheapest and dearest service this viewer can browse, in tens. */
+function homePriceBounds() {
+  const ids = new Set(directory().map((s) => s.id));
+  const prices = S.services.filter((x) => ids.has(x.salon) && x.active && !x.addonFor).map((x) => x.price);
+  const low = prices.length ? Math.floor(Math.min(...prices) / 10) * 10 : 0;
+  return [low, Math.max(low + 10, prices.length ? Math.ceil(Math.max(...prices) / 10) * 10 : 10)];
+}
+/** Moves one end of the price range. The ends cannot cross, and an end left at its limit means no limit. */
+function homePriceSlide(el, key) {
+  const box = el.parentElement, [a, b] = box.querySelectorAll('input'), low = Number(el.min), high = Number(el.max);
+  if (Number(a.value) > Number(b.value)) el.value = key === 'min' ? b.value : a.value;
+  homeFilterDraft.min = Number(a.value) > low ? a.value : '';
+  homeFilterDraft.max = Number(b.value) < high ? b.value : '';
+  const at = (v) => 100 * (v - low) / (high - low);
+  box.style.setProperty('--from', at(a.value) + '%');
+  box.style.setProperty('--to', at(b.value) + '%');
+  box.classList.toggle('high', at(a.value) > 50);
+  box.parentElement.querySelector('.cx-from').textContent = money(Number(a.value));
+  box.parentElement.querySelector('.cx-to').textContent = money(Number(b.value));
+}
 function filtersPage() {
   const f = homeFilterDraft || (homeFilterDraft = homeDefaults());
   const group = (title, key, options) => `<fieldset class="cx-group"><legend>${title}</legend><div class="cx-choices">${options.map(([v, label]) => `<button type="button" class="chip${f[key] === v ? ' active' : ''}" aria-pressed="${f[key] === v}" onclick="setHomeFilter('${key}',${typeof v === 'number' ? v : `'${v}'`})">${label}</button>`).join('')}</div></fieldset>`;
-  const price = (key, label) => `<label class="field">${label}<input type="number" inputmode="numeric" min="0" step="10" value="${esc(f[key])}" placeholder="Any" oninput="homeFilterDraft.${key}=this.value"></label>`;
+  const [low, high] = homePriceBounds(), from = Number(f.min) || low, to = Number(f.max) || high;
+  const at = (v) => 100 * (Math.min(high, Math.max(low, v)) - low) / (high - low);
+  const thumb = (key, label, v) => `<input type="range" class="cx-${key}" aria-label="${label}" min="${low}" max="${high}" step="10" value="${v}" oninput="homePriceSlide(this,'${key}')">`;
   return `<div class="cx-page cx-filters"><div class="cx-filters-head"><button type="button" class="iconbtn" aria-label="Back" onclick="go('home')">${icon('back')}</button><h1>Filter salons</h1></div>`
-    + `<div class="card stack">${group('Sort by', 'sort', HOME_SORTS)}${group('Minimum rating', 'rating', [[0, 'Any rating'], [4.5, '4.5 and up'], [4.8, '4.8 and up']])}`
-    + `<fieldset class="cx-group"><legend>Price range (${esc(S.settings.currency || 'SAR')})</legend><div class="grid cols2">${price('min', 'From')}${price('max', 'To')}</div></fieldset>`
+    + `<div class="cx-groups">${group('Sort by', 'sort', HOME_SORTS)}${group('Minimum rating', 'rating', [[0, 'Any rating'], [4.5, '4.5 and up'], [4.8, '4.8 and up']])}`
+    + `<fieldset class="cx-group"><legend>Price range</legend><div class="cx-range-values"><span class="cx-from">${money(from)}</span><span class="cx-to">${money(to)}</span></div>`
+    + `<div class="cx-range${at(from) > 50 ? ' high' : ''}" style="--from:${at(from)}%;--to:${at(to)}%">${thumb('min', 'Lowest price', from)}${thumb('max', 'Highest price', to)}</div></fieldset>`
     + `${group('Distance', 'distance', [[0, 'Any distance'], [5, 'Within 5 km'], [10, 'Within 10 km']])}</div>`
     + `<div class="cx-apply">${button('Reset', 'resetHomeFilters()', 'btn alt')}${button('Show results', 'applyHomeFilters()', 'btn')}</div></div>`;
 }

@@ -80,6 +80,9 @@ export function build(out = resolve(APP, '..')) {
   files['aiconnect-core.js'] = read('scripts/pages/vendor/aiconnect-core.js');
   files['css/tokens.css'] = read('public/css/tokens.css');
   files['css/components.css'] = read('public/css/components.css');
+  files['vendor/leaflet.js'] = read('public/vendor/leaflet.js');
+  files['vendor/leaflet.css'] = read('public/vendor/leaflet.css');
+  mkdirSync(join(out, 'vendor'), { recursive: true });
   mkdirSync(join(out, 'css'), { recursive: true });
   mkdirSync(join(out, 'img/app'), { recursive: true });
   for (const [name, text] of Object.entries(files)) writeFileSync(join(out, name), text);
