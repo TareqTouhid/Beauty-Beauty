@@ -57,7 +57,7 @@ function appPage(kind, manifest) {
   h = swap(h, 'They can sign in at the normal sign-in page.', 'This is a static demo: there is no sign-in here, so this account is only a record in your browser.');
   // Demo look: glass nav icons, screen transition and drag-to-scroll.
   h = swap(h, "icon(i)}${t}</button>`).join('')}</nav>", "gem(i)}${t}</button>`).join('')}${gemDefs()}</nav>");
-  h = swap(h, '</head>', `<script>${read('public/salon.js')}</script></head>`);
+  h = swap(h, '</head>', `<script>${read('public/salon.js')}\n${read('public/home.js')}</script></head>`);
   h = swap(h, 'function render(){let not=', read('scripts/pages/demo-icons.js') + 'function render(){let not=');
   h = swap(h, '</head>', `<script>window.__BB_APP="${kind}"</script><script src="backend.js"></script><link rel="stylesheet" href="css/tokens.css"><link rel="stylesheet" href="css/components.css"><style>${read('scripts/pages/demo.css')}</style></head>`);
   const end = h.lastIndexOf('</body>');

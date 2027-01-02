@@ -23,6 +23,7 @@ label{display:block;font-size:12px;font-weight:700;margin:12px 0 4px}input{width
 let reg=false;const $=s=>document.querySelector(s);
 function mode(r){reg=r;document.body.classList.toggle('mode-reg',r);$('#t-in').setAttribute('aria-selected',!r);$('#t-reg').setAttribute('aria-selected',r);$('#go').textContent=r?'Create account':'Sign in';$('#pw').autocomplete=r?'new-password':'current-password';$('#err').textContent=''}
 $('#t-in').onclick=()=>mode(false);$('#t-reg').onclick=()=>mode(true);
+try{if(sessionStorage.getItem('bb-register')){sessionStorage.removeItem('bb-register');mode(true)}}catch{}
 $('#f').onsubmit=async e=>{e.preventDefault();$('#go').disabled=true;$('#err').textContent='';
  try{const r=await fetch(reg?'/api/register':'/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:$('#name').value,email:$('#email').value,password:$('#pw').value,code:$('#code').value||undefined})});const j=await r.json();
  if(!r.ok){if(j.twoStep){$('#codebox').hidden=false;$('#code').focus()}$('#err').textContent=j.error||'Something went wrong.';$('#go').disabled=false;return}location.href='/'}catch{$('#err').textContent='Network problem. Try again.';$('#go').disabled=false}};

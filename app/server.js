@@ -23,7 +23,7 @@ if (creds) {
 
 const IMG_DIR = new URL('./public/img/', import.meta.url);
 const IMG_MANIFEST = JSON.parse(readFileSync(new URL('manifest.json', IMG_DIR), 'utf8'));
-const ONBOARDING_JS = readFileSync(new URL('./public/salon.js', import.meta.url), 'utf8');
+const ONBOARDING_JS = ['salon', 'home'].map((n) => readFileSync(new URL(`./public/${n}.js`, import.meta.url), 'utf8')).join('\n');
 const CSS_LINKS = ['tokens', 'components'].map((n) => `<link rel="stylesheet" href="/css/${n}.css">`).join('');
 const APP_HTML = readFileSync(new URL('./public/app.html', import.meta.url), 'utf8').replace('/*IMG_MANIFEST*/{}', JSON.stringify(IMG_MANIFEST))
   .replace('/*BB_RULES*/', () => browserRules(readFileSync(new URL('./lib/booking.js', import.meta.url), 'utf8'))).replace('</head>', () => `<script>${ONBOARDING_JS}</script>` + CSS_LINKS + '</head>');
