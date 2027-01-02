@@ -219,6 +219,14 @@ function validateBooking(b, ctx) {
   return null;
 }
 
+/** Whether the person attending already has a live appointment, at any salon or branch, that overlaps this one.
+ *  The buffer is a professional's turnaround, so back-to-back is fine here. A walk-in has no account to check. */
+function customerBusy(b, owner, bookings) {
+  if (!owner) return false;
+  const guest = (x) => { const g = String(x.guest || '').trim().toLowerCase(); return g === String(x.customer || '').trim().toLowerCase() ? '' : g; };
+  return bookings.some((o) => o.id !== b.id && o.__owner === owner && o.date === b.date && isLive(o) && guest(o) === guest(b) && b.start < o.end && o.start < b.end);
+}
+
 /** Allowed salon-side status transitions and the payment state each one produces. */
 const SELLER_TRANSITIONS = {
   Requested: { Confirmed: null, Declined: 'Released' },
@@ -1174,6 +1182,9 @@ class Store {
 
       // --- bookings (the critical path) ---
       const current = new Map(this.all('bookings').map((b) => [b.id, b]));
+      /** One person cannot be in two places, so this looks across every salon. */
+      const ownClash = (b, owner) => (customerBusy(b, owner, [...current.values()]) ? `You already have an appointment ${b.guest ? 'for this guest ' : ''}at this time.` : null);
+      const CUSTOMER_BUSY = 'The customer is not free at this time.';
       for (let raw of list('bookings')) {
         if (!raw || typeof raw.id !== 'string') continue;
         const ex = current.get(raw.id);
@@ -1195,7 +1206,8 @@ class Store {
           if (isCust && clip(raw.guest, 60).trim()) nb.guest = clip(raw.guest, 60).trim();
           if (raw.coupon) nb.coupon = clip(raw.coupon, 20).toUpperCase();
           if (isCust && this.getKv(`client:${nb.salon}:${clientKey(nb.salon, user.id)}`, {}).blocked) { err('This salon is not taking online bookings from this account. Contact the salon.'); continue; }
-          const bad = validateBooking(nb, { today: TODAY, services, staff, salons, bookings: allForSalon(), coupons, buffer: settings.bufferMin, maxDays: settings.maxDays });
+          const bad = validateBooking(nb, { today: TODAY, services, staff, salons, bookings: allForSalon(), coupons, buffer: settings.bufferMin, maxDays: settings.maxDays })
+            || (isCust ? ownClash(nb, user.id) : null);
           if (bad) { err(bad); this.setKv('failures', [{ at: new Date().toISOString(), salon: clip(nb.salon, 40), date: clip(nb.date, 10), reason: bad }, ...this.getKv('failures', [])].slice(0, 100)); continue; }
           const failed = isCust && nb.status === 'Payment pending';
           if (nb.coupon) { const c = coupons.find((x) => x.salon === nb.salon && x.code === nb.coupon); nb.promo = { code: c.code, percent: c.percent, funder: 'salon' }; }
@@ -1252,7 +1264,8 @@ class Store {
           } else if (cur.status === 'Confirmed' && raw.status === 'Confirmed' && (raw.date !== cur.date || raw.start !== cur.start)) {
             const cand = { ...cur, date: raw.date, start: raw.start, end: raw.end, delay: 0,
               items: Array.isArray(raw.items) ? raw.items.map((i) => ({ service: i.service, name: services.get(i.service)?.name ?? '', staff: i.staff, start: i.start, end: i.end, price: i.price, resource: i.resource })) : [], total: raw.total };
-            const bad = validateBooking(cand, { today: TODAY, services, staff, salons, bookings: allForSalon(), coupons, existing: cur, buffer: settings.bufferMin, maxDays: settings.maxDays });
+            const bad = validateBooking(cand, { today: TODAY, services, staff, salons, bookings: allForSalon(), coupons, existing: cur, buffer: settings.bufferMin, maxDays: settings.maxDays })
+              || ownClash(cand, __owner);
             if (bad) err(bad); else { next = logged(cand, role, 'Rescheduled', `${cur.date} ${hhmm(cur.start)} to ${cand.date} ${hhmm(cand.start)}`); changed = true; notifyUser(user.id, `${cur.id} rescheduled to ${cand.date}.`); notifySalon(cur.salon, `Booking ${cur.id} rescheduled to ${cand.date}.`); }
           }
         } else if (role === 'seller' && cur.salon === ownSalon) {
@@ -1303,6 +1316,7 @@ class Store {
             if (!why) err('Give a reason for changing the appointment.');
             else if (cur.date < TODAY) err('A past appointment cannot be changed.');
             else if (plan.error) err(plan.error);
+            else if (plan.end > cur.end && customerBusy({ ...cur, end: plan.end }, __owner, [...current.values()])) err(CUSTOMER_BUSY);
             else {
               // A discount agreed at booking applies to the new list too.
               const was = cur.items.reduce((n, i) => n + i.price, 0);
@@ -1321,7 +1335,8 @@ class Store {
           } else if (cur.status === 'Confirmed' && (!raw.status || raw.status === 'Confirmed') && ((raw.date && raw.date !== cur.date) || (isNum(raw.start) && raw.start !== cur.start))) {
             const shift = raw.start - cur.start;
             const cand = { ...cur, date: raw.date, start: raw.start, end: cur.end + shift, delay: 0, items: cur.items.map((i) => ({ ...i, start: i.start + shift, end: i.end + shift })) };
-            const bad = reason ? validateBooking(cand, { today: TODAY, services, staff, salons, bookings: allForSalon(), coupons, existing: cur, buffer: settings.bufferMin, maxDays: settings.maxDays }) : 'Give a reason for moving the appointment.';
+            const bad = reason ? validateBooking(cand, { today: TODAY, services, staff, salons, bookings: allForSalon(), coupons, existing: cur, buffer: settings.bufferMin, maxDays: settings.maxDays })
+              || (customerBusy(cand, __owner, [...current.values()]) ? CUSTOMER_BUSY : null) : 'Give a reason for moving the appointment.';
             if (bad) err(bad);
             else {
               next = logged({ ...cand, salonMoved: true }, role, 'Rescheduled', `${cur.date} ${hhmm(cur.start)} to ${cand.date} ${hhmm(cand.start)}: ${reason}`); changed = true;
@@ -1386,6 +1401,7 @@ class Store {
         }
         if (changed) {
           this.put('bookings', cur.id, next, cur.salon, __owner);
+          current.set(cur.id, { ...next, __id, __owner, __salon, __at });
           if (role === 'seller') this.audit(user, 'Appointment ' + next.history.at(-1).type.toLowerCase(), cur.id, next.history.at(-1).detail);
         }
       }

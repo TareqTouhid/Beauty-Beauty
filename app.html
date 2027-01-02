@@ -1093,6 +1093,14 @@ function validateBooking(b, ctx) {
   return null;
 }
 
+/** Whether the person attending already has a live appointment, at any salon or branch, that overlaps this one.
+ *  The buffer is a professional's turnaround, so back-to-back is fine here. A walk-in has no account to check. */
+function customerBusy(b, owner, bookings) {
+  if (!owner) return false;
+  const guest = (x) => { const g = String(x.guest || '').trim().toLowerCase(); return g === String(x.customer || '').trim().toLowerCase() ? '' : g; };
+  return bookings.some((o) => o.id !== b.id && o.__owner === owner && o.date === b.date && isLive(o) && guest(o) === guest(b) && b.start < o.end && o.start < b.end);
+}
+
 /** Allowed salon-side status transitions and the payment state each one produces. */
 const SELLER_TRANSITIONS = {
   Requested: { Confirmed: null, Declined: 'Released' },
