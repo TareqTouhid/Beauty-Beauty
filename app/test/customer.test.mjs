@@ -85,3 +85,41 @@ test('a customer can say they have arrived or are late, only for their own appoi
 });
 
 test.after(() => { server.closeAllConnections(); server.close(); store.close?.(); });
+
+test('a customer books one branch: a single nearby branch is picked, two nearby are a choice', () => {
+  const run = page();
+  run(`setDemoLocation('malqa');openBusiness('s1')`);
+  assert.deepEqual(JSON.parse(run('JSON.stringify([salonId,branchPending])')), ['s5', false]);
+  run(`setDemoLocation('olaya');openBusiness('s1')`);
+  assert.equal(run('branchPending'), true, 'Al Olaya and Al Sulaimaniyah are both near');
+  assert.match(run('customer()'), /2 branches are near Al Olaya/);
+  run('startCheckout()');
+  assert.equal(run('page'), 'salon');
+  assert.equal(run('onePerBusiness(S.salons.filter(s=>s.approved)).filter(s=>s.businessId==="biz-s1").length'), 1);
+});
+
+test('changing branch keeps only what that branch offers, at its price, and says so', () => {
+  const run = page();
+  run(`resetBooking('s1');toggleService('h1-s1');toggleService('f1-s1');openBranch('s6')`);
+  assert.equal(run('JSON.stringify(chosen)'), '["b6-s1"]');
+  assert.match(run('branchNote'), /Al Sulaimaniyah.*Not offered here: Hydrating facial.*135 SAR/);
+});
+
+test('the salon and the professional are reviewed separately after a visit', async () => {
+  const headers = { cookie: r.headers.get('set-cookie').split(';')[0], 'content-type': 'application/json' };
+  const get = async () => (await (await fetch(base + '/api/state', { headers })).json()).state;
+  const put = async (reviews) => { const S = await get(); await fetch(base + '/api/state', { method: 'PUT', headers, body: JSON.stringify({ ...S, reviews: [...S.reviews, ...reviews] }) }); return get(); };
+  const before = await get(), visit = before.bookings.find((b) => b.id === 'BB-0992'), pro = visit.items[0].staff;
+  const S = await put([
+    { id: 'BB-0992', booking: 'BB-0992', salon: 's1', rating: 2, text: 'Room was cold', visit: '2001-01-01', services: ['Invented'] },
+    { booking: 'BB-0992', salon: 's1', kind: 'staff', staff: [pro], rating: 5, text: 'Lovely work', anonymous: true },
+    { booking: 'BB-0992', salon: 's1', kind: 'staff', staff: ['s2a'], rating: 1, text: 'Never served me' },
+  ]);
+  const mine = S.reviews.filter((x) => x.booking === 'BB-0992');
+  assert.equal(mine.length, 2, 'no review for someone who did not serve the visit');
+  const salonOne = mine.find((x) => !x.kind), proOne = mine.find((x) => x.kind === 'staff');
+  assert.deepEqual([salonOne.visit, salonOne.services], [visit.date, visit.items.map((i) => i.name)], 'visit facts come from the booking');
+  assert.ok(salonOne.author && !proOne.author, 'the name is shown only when the writer agrees');
+  const own = S.reviews.filter((x) => x.salon === 's1' && !x.kind && !x.hidden), avg = Math.round(own.reduce((a, x) => a + x.rating, 0) / own.length * 10) / 10;
+  assert.equal(S.salons.find((s) => s.id === 's1').rating, avg, 'professional ratings never move the salon rating');
+});

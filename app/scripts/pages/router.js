@@ -1,5 +1,5 @@
 // ---------- persistence (localStorage, shared by every frame of the demo) ----------
-const KEY = 'bb-demo-v3';
+const KEY = 'bb-demo-v4';
 const ROLE_USER = { customer: 'u-customer', seller: 'u-seller', admin: 'u-admin', customer2: 'u-customer2' };
 let memory = null;
 function open() {

@@ -14,6 +14,14 @@ const realToday = () => process.env.BB_TODAY || new Intl.DateTimeFormat('en-CA',
 export let TODAY = realToday();
 /** The seed file is written around this day; seeding moves its dates to today. */
 const SEED_DAY = '2027-01-24';
+/** First name and initial, which is what other customers see. */
+const publicName = (name) => { const [first, ...rest] = String(name || '').trim().split(/\s+/); return rest.length ? `${first} ${rest.at(-1)[0]}.` : first || 'Verified customer'; };
+/** What a review says about its visit, read from the booking so the writer cannot change it. */
+const reviewDetail = (r, b) => ({
+  staff: r.staff || [...new Set((b?.items || []).map((i) => i.staff))],
+  visit: b?.date || r.visit,
+  services: b ? [...new Set(b.items.filter((i) => r.kind !== 'staff' || r.staff.includes(i.staff)).map((i) => i.name))] : r.services || [],
+});
 const fromSeedDay = (date) => new Date(Date.parse(date) + Date.parse(TODAY) - Date.parse(SEED_DAY)).toISOString().slice(0, 10);
 /** Zones the marketplace can show its timestamps in. Appointment times are salon wall-clock and are never converted. */
 export const TIME_ZONES = ['Asia/Riyadh', 'Asia/Dubai', 'Asia/Qatar', 'Asia/Kuwait', 'Asia/Bahrain', 'Asia/Muscat', 'Asia/Amman', 'Africa/Cairo', 'Europe/London', 'UTC'];
@@ -123,7 +131,7 @@ export class Store {
     SEED.waitlist.forEach((o) => put('waitlist', { ...o, date: fromSeedDay(o.date) }, o.service.split('-')[1] ?? null));
     SEED.notifs.forEach((n, i) => this.put('notifs', rid('N'), { role: n.role, text: n.text, read: false, user: 'u-customer' }, null, null, Date.now() + i));
     SEED.favorites.forEach((f) => this.q('INSERT OR IGNORE INTO favorites VALUES(?,?)').run('u-customer', f));
-    SEED.pastReviews.forEach((r) => this.put('reviews', r.booking, r, r.salon));
+    SEED.pastReviews.forEach((r) => this.put('reviews', r.id || r.booking, { ...r, visit: fromSeedDay(r.visit) }, r.salon));
     this.setKv('settings', SEED.settings);
     return { password: pw, users: ['customer@beautybeauty.test', 'salon@beautybeauty.test', 'admin@beautybeauty.test'] };
   }
@@ -617,7 +625,7 @@ export class Store {
     const visit = new Map(bookingsAll.map((b) => [b.id, b]));
     // A review counts for whoever did the work on that visit.
     const reviews = D('reviews').filter((r) => role === 'admin' || !r.hidden || r.__owner === me || (role === 'seller' && r.__salon === user.salon))
-      .map((r) => ({ ...this.strip(r), staff: r.staff || [...new Set((visit.get(r.booking)?.items || []).map((i) => i.staff))] }));
+      .map((r) => ({ ...this.strip(r), ...reviewDetail(r, visit.get(r.booking)) }));
     const ledger = D('ledger').filter((l) => role === 'admin' || visBookingIds.has(l.booking)).map((l) => this.strip(l));
     const waitlist = D('waitlist').filter((w) => role === 'admin' || (role === 'seller' && w.__salon === user.salon)).map((w) => this.strip(w));
     const notifs = D('notifs').filter((n) => n.role === role && (role === 'admin' || (role === 'seller' ? n.salon === user.salon : n.user === me)))
@@ -671,10 +679,10 @@ export class Store {
       id: 'busy-' + i, salon: b.salon, owner: 'other', customer: '', date: b.date, start: b.start, end: b.end, status: 'Confirmed', delay: b.delay || 0, total: 0, payment: '', code: '',
       items: b.items.map((x) => ({ service: '', name: '', staff: x.staff, start: x.start, end: x.end, price: 0, resource: x.resource })),
     }));
-    // Reviews are public: the rating, the words and who did the work, never who wrote them or which visit it was.
+    // Reviews are public: rating, words, branch, visit date, services and the name the writer agreed to show. Never a booking or account id.
     const visit = new Map(this.all('bookings').map((b) => [b.id, b]));
     const reviews = this.all('reviews').filter((r) => listed.has(r.salon) && !r.hidden)
-      .map((r) => ({ salon: r.salon, rating: r.rating, text: r.text, staff: r.staff || [...new Set((visit.get(r.booking)?.items || []).map((i) => i.staff))] }));
+      .map((r) => ({ salon: r.salon, rating: r.rating, text: r.text, ...(r.kind ? { kind: r.kind } : {}), ...(r.author ? { author: r.author } : {}), ...(r.photo ? { photo: r.photo } : {}), ...reviewDetail(r, visit.get(r.booking)) }));
     return {
       salons, services: offered('services', PUBLIC_SERVICE), staff, bookings, categories: this.categories(), onboarding: ONBOARDING,
       settings: pick(this.getKv('settings', SEED.settings), ['cancelHours', 'deposit', 'bufferMin', 'maxDays', 'timeZone']),
@@ -1047,25 +1055,33 @@ export class Store {
       // --- reviews / issues / waitlist / notifications / favourites / profile / settings ---
       const reviews = this.all('reviews');
       for (const r of list('reviews')) {
-        const ex = reviews.find((x) => x.booking === r?.booking);
+        const key = r?.kind === 'staff' ? `${r.booking}:${r.staff?.[0]}` : r?.booking;
+        const ex = reviews.find((x) => (x.id || x.booking) === key);
         if (ex) { if (perms.includes('reviews') && !!r.hidden !== !!ex.hidden) {
             const reason = clip(r.moderation, 300).trim();
             if (r.hidden && (!reason || reason === ex.moderation)) { err('Give a reason for hiding a review.'); continue; }
-            this.put('reviews', ex.booking, { ...this.strip(ex), hidden: !!r.hidden, ...(r.hidden ? { moderation: reason } : {}) }, ex.salon, ex.__owner);
+            this.put('reviews', key, { ...this.strip(ex), hidden: !!r.hidden, ...(r.hidden ? { moderation: reason } : {}) }, ex.salon, ex.__owner);
             this.audit(user, r.hidden ? 'Review hidden' : 'Review restored', ex.booking, r.hidden ? reason : '');
             if (r.hidden) notifyUser(ex.__owner, `Your review of ${ex.booking} was hidden: ${reason}`);
           }
           const appeal = clip(r.appeal, 300).trim();
-          if (role !== 'admin' && appeal && ex.hidden && !ex.appeal && (ex.__owner === user.id || ex.salon === ownSalon)) this.put('reviews', ex.booking, { ...this.strip(ex), appeal }, ex.salon, ex.__owner);
+          if (role !== 'admin' && appeal && ex.hidden && !ex.appeal && (ex.__owner === user.id || ex.salon === ownSalon)) this.put('reviews', key, { ...this.strip(ex), appeal }, ex.salon, ex.__owner);
           // Anyone who can see a review may report it; a moderator decides.
           const why = clip(r.report, 300).trim();
-          if (role !== 'admin' && why && !ex.report && (role === 'customer' || ex.salon === ownSalon)) this.put('reviews', ex.booking, { ...this.strip(ex), report: why }, ex.salon, ex.__owner);
+          if (role !== 'admin' && why && !ex.report && (role === 'customer' || ex.salon === ownSalon)) this.put('reviews', key, { ...this.strip(ex), report: why }, ex.salon, ex.__owner);
           continue; }
         const b = current.get(r?.booking);
         if (role !== 'customer' || !b || b.__owner !== user.id || b.status !== 'Completed' || !isNum(r.rating) || r.rating < 1 || r.rating > 5) continue;
-        this.put('reviews', b.id, { booking: b.id, salon: b.salon, rating: Math.round(r.rating), text: clip(r.text, 1000) }, b.salon, user.id);
+        // A professional can only be reviewed for a visit they actually served.
+        const pro = r.kind === 'staff' ? r.staff?.[0] : null;
+        if (r.kind === 'staff' && !b.items.some((i) => i.staff === pro)) continue;
+        this.put('reviews', key, {
+          booking: b.id, salon: b.salon, rating: Math.round(r.rating), text: clip(r.text, 1000),
+          ...(r.kind === 'staff' ? { id: key, kind: 'staff', staff: [pro] } : {}),
+          ...(r.anonymous === true ? {} : { author: publicName(user.name), ...(user.id === 'u-customer' ? { photo: 'portrait4' } : {}) }),
+        }, b.salon, user.id);
       }
-      const rs = this.all('reviews').filter((r) => !r.hidden);
+      const rs = this.all('reviews').filter((r) => !r.hidden && r.kind !== 'staff');
       for (const [id, sal] of salons) {
         const mine = rs.filter((r) => r.salon === id);
         if (!mine.length) continue;

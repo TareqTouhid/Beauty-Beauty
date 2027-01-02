@@ -221,16 +221,75 @@ function onSlide(el) {
 }
 function showSlide(i) { const el = document.querySelector('.slides'); el.scrollTo({ left: i * el.clientWidth * (document.documentElement.dir === 'rtl' ? -1 : 1), behavior: 'smooth' }); }
 function setSalonTab(t) { salonTab = t; render(); }
-function openBranch(id) { slide = 0; if (role === 'customer') { chosen = []; salonId = id; render(); } else switchContext(id); }
+// ---------- branch-first booking: a customer books one branch, never the business as a whole ----------
+const NEAR_KM = 5;
+let branchPending = false, branchNote = '', reviewScope = 'branch';
+const approvedBranches = (s) => { const list = siblings(s).filter((x) => x.approved); return list.length ? list : [s]; };
+const byDistance = (list) => [...list].sort((a, b) => { const x = locDistance(a.id), y = locDistance(b.id); return x < y ? -1 : x > y ? 1 : 0; });
+const nearbyBranches = (list) => list.filter((x) => locDistance(x.id) <= NEAR_KM);
+/** One card per business, shown as its closest branch among those that matched. */
+function onePerBusiness(list) {
+  const groups = new Map();
+  list.forEach((s) => { const k = s.businessId || s.id; groups.set(k, [...(groups.get(k) || []), s]); });
+  return [...groups.values()].map((g) => byDistance(g)[0]);
+}
+/** One branch in the customer's area is selected for them; two or more are a choice they make. */
+function openBusiness(id) {
+  const list = byDistance(approvedBranches(salon(id))), near = nearbyBranches(list);
+  resetBooking((near[0] || list[0]).id);
+  if (near.length > 1) { branchPending = true; render(); }
+}
+/** Moving to another branch keeps only what that branch offers, at its own price, and says so. */
+function openBranch(id) {
+  slide = 0;
+  if (role !== 'customer') return switchContext(id);
+  branchPending = false; reviewScope = 'branch';
+  if (id === salonId) return render();
+  const offered = S.services.filter((x) => x.salon === id && x.active), kept = [], missing = [], changed = [];
+  const was = chosen.map(svc).filter(Boolean).sort((a, b) => !!a.addonFor - !!b.addonFor);
+  was.forEach((x) => {
+    const m = offered.find((o) => o.name.toLowerCase() === x.name.toLowerCase() && o.category === x.category && !!o.addonFor === !!x.addonFor);
+    if (!m || (m.addonFor && !kept.some((k) => k.id === m.addonFor || k.variantOf === m.addonFor))) return missing.push(x.name);
+    kept.push(m);
+    if (m.price !== x.price) changed.push(`${m.name} is ${money(m.price)} here (was ${money(x.price)}).`);
+  });
+  salonId = id; chosen = kept.map((x) => x.id); slot = null; staffPref = 'any'; coupon = '';
+  branchNote = was.length ? [`Now booking at ${salon(id).area}.`, missing.length ? `Not offered here: ${missing.join(', ')}.` : '', ...changed, 'Pick your time and professional again.'].filter(Boolean).join(' ') : '';
+  render();
+}
+function chooseArea(id) { setDemoLocation(id); areaChanged(); }
+/** Nothing chosen yet means the branch can follow the new area. A started booking stays where it is. */
+function areaChanged() { closeModal(); if (page === 'salon' && !chosen.length) openBusiness(salonId); else render(); }
+function locationModal() {
+  openModal('Your area', `<div class="stack"><p class="muted">We show the closest branches first. Sharing your location is optional.</p>${Object.entries(locationPresets).map(([id, l]) => button(l.name, `chooseArea('${id}')`, selectedLocation?.name === l.name ? 'btn wide' : 'btn alt wide')).join('')}${button(icon('pin') + ' Use my current location', 'closeModal();useCurrentLocation()', 'textbtn')}</div>`);
+}
+const areaLine = () => `<div class="row between area-bar"><span>${icon('pin')} Browsing near <b>${esc(selectedLocation?.name || 'no area yet')}</b></span>${button('Change', 'locationModal()', 'textbtn')}</div>`;
+function branchHours(s) {
+  if (s.closedDays?.includes(new Date(DAY + 'T00:00:00Z').getUTCDay())) return 'Closed today';
+  return s.openTime !== undefined ? `Open today until ${fmt(s.closeTime)}` : 'Hours not set';
+}
+function branchPicker(s) {
+  const list = byDistance(approvedBranches(s));
+  if (list.length < 2) return '';
+  const near = nearbyBranches(list), far = list.filter((x) => !near.includes(x)), area = esc(selectedLocation?.name || 'you');
+  const cardFor = (b) => { const on = !branchPending && b.id === s.id; return `<button type="button" class="branch-card${on ? ' on' : ''}" aria-pressed="${on}" onclick="openBranch('${b.id}')"><span class="row between"><b>${esc(b.area)}</b>${on ? pill('Selected') : ''}</span><small>${esc(b.address || '')}</small><small>${ratingLabel(salonReviews(b.id))}</small><small>${branchHours(b)}${Number.isFinite(locDistance(b.id)) ? ' · ' + kmTo(b.id) : ''}</small></button>`; };
+  return `<section class="branch-pick" aria-label="Choose a location"><h2>Choose a location</h2><p class="muted">${near.length > 1 ? `${near.length} branches are near ${area}. Pick the one you will visit.` : near.length ? `1 branch is near ${area}.` : `No branch is within ${NEAR_KM} km of ${area}. The closest is listed first.`}</p>`
+    + `${branchNote ? `<p class="branch-note" role="status">${esc(branchNote)}</p>` : ''}<div class="branch-list">${near.map(cardFor).join('')}</div>${far.length ? `<h3>${near.length ? 'Other locations' : 'All locations'}</h3><div class="branch-list">${far.map(cardFor).join('')}</div>` : ''}</section>`;
+}
 
-const ratingsFor = (staffKey) => S.reviews.filter((r) => !r.hidden && r.staff?.includes(staffKey));
+// Salon and professional reviews are separate records and are never added together.
+const rkey = (r) => r.id || r.booking;
+const ratingsFor = (staffKey) => S.reviews.filter((r) => !r.hidden && r.kind === 'staff' && r.staff?.includes(staffKey));
 const average = (list) => (list.length ? (list.reduce((n, r) => n + r.rating, 0) / list.length).toFixed(1) : '');
 const stars = (n) => '★'.repeat(n) + '☆'.repeat(5 - n);
 const staffServices = (a) => S.services.filter((x) => x.salon === a.salon && x.active && (a.services?.length ? a.services.includes(x.id) : a.skills.includes(x.category)));
 
 /** "★ 4.8 · 5 reviews", so a rating is never shown without how many people gave it. */
-function ratingLabel(list) { return list.length ? `★ ${average(list)} · ${list.length} review${list.length > 1 ? 's' : ''}` : 'No reviews yet'; }
-const salonReviews = (id) => S.reviews.filter((r) => r.salon === id && !r.hidden);
+const written = (list) => list.filter((r) => r.text?.trim()).length;
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+function ratingLabel(list) { return list.length ? `★ ${average(list)} · ${plural(list.length, 'rating')} · ${plural(written(list), 'review')}` : 'No reviews yet'; }
+const salonReviews = (id) => S.reviews.filter((r) => r.salon === id && !r.hidden && r.kind !== 'staff');
+const businessReviews = (s) => approvedBranches(s).flatMap((b) => salonReviews(b.id));
 /** A link that opens this salon or team member directly, for anyone, signed in or not. */
 async function shareProfile(kind, id, title) {
   const url = new URL(location.href);
@@ -252,8 +311,8 @@ function topBar(back, share) {
 function salonHead(s) {
   const branches = siblings(s).filter((x) => role !== 'customer' || x.approved);
   return `<div class="salon-head"><h1>${esc(s.name)}</h1><p class="muted">${esc(s.category || 'Beauty salon')}</p><p>${esc(s.description)}</p>`
-    + `<div class="row wrap">${pill(ratingLabel(salonReviews(s.id)))}</div></div>`
-    + (branches.length > 1 ? `<div class="branches" role="group" aria-label="Branches">${branches.map((b) => `<button type="button" class="${b.id === s.id ? 'on' : ''}" aria-pressed="${b.id === s.id}" onclick="openBranch('${b.id}')"><b>${esc(b.area)}</b><small>${b.main ? 'Main branch' : 'Branch'}</small></button>`).join('')}</div>` : '');
+    + `<div class="row wrap">${pill(ratingLabel(role === 'customer' ? businessReviews(s) : salonReviews(s.id)))}</div></div>`
+    + (role === 'customer' ? areaLine() + branchPicker(s) : branches.length > 1 ? `<div class="branches" role="group" aria-label="Branches">${branches.map((b) => `<button type="button" class="${b.id === s.id ? 'on' : ''}" aria-pressed="${b.id === s.id}" onclick="openBranch('${b.id}')"><b>${esc(b.area)}</b><small>${b.main ? 'Main branch' : 'Branch'}</small></button>`).join('')}</div>` : '');
 }
 function salonTabs(s, owner) {
   const tabs = [['location', 'Location'], ['services', 'Services'], ['team', 'Team'], ['reviews', 'Reviews']];
@@ -284,15 +343,56 @@ function teamTab(s, owner) {
   if (!list.length) return `<div class="empty">No team members yet.${owner && allowed('catalogue') ? '<br>' + button('Add a team member', 'staffModal()', 'btn small') : ''}</div>`;
   return `<div class="grid cols2">${list.map((a) => { const r = ratingsFor(a.id); return `<button type="button" class="card stack person-card" onclick="openStaff('${a.id}')">${img(a.photo, 'avatar big', '')}<b>${esc(a.name)}</b><small>${esc(a.role || a.skills.join(' · '))}</small><small>${ratingLabel(r)}</small></button>`; }).join('')}</div>`;
 }
+const visitDate = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 function reviewList(list, empty) {
-  return list.map((r) => `<div class="review"><b aria-label="${r.rating} out of 5">${stars(r.rating)}</b><p>${esc(r.text)}</p><small class="muted">${(r.staff || []).map((id) => staff(id)?.name).filter(Boolean).map(esc).join(', ')}</small>${role === 'customer' && !ME.guest && !r.report ? button('Report', `reportReview('${r.booking}')`, 'textbtn') : ''}</div>`).join('') || `<small class="muted">${empty}</small>`;
+  return list.map((r) => {
+    const visit = r.visit || S.bookings.find((b) => b.id === r.booking)?.date, name = r.author || 'Verified customer';
+    const pros = (r.staff || []).map((id) => staff(id)?.name).filter(Boolean).join(', ');
+    const about = [salon(r.salon)?.area && `${salon(r.salon).area} branch`, (r.services || []).join(', '), pros && `with ${pros}`].filter(Boolean).join(' · ');
+    return `<div class="review"><div class="review-by">${r.photo ? img(r.photo, 'avatar', '') : `<span class="avatar initial" aria-hidden="true">${esc(name[0])}</span>`}<div><b>${esc(name)}</b>${visit ? `<small class="muted">Visited on ${visitDate(visit)}</small>` : ''}</div></div>`
+      + `<b aria-label="${r.rating} out of 5">${stars(r.rating)}</b>${r.text ? `<p>${esc(r.text)}</p>` : ''}<small class="muted">${esc(about)}</small>${role === 'customer' && !ME.guest && !r.report && rkey(r) ? button('Report', `reportReview('${rkey(r)}')`, 'textbtn') : ''}</div>`;
+  }).join('') || `<small class="muted">${empty}</small>`;
 }
-/** The average, how many gave each number of stars, and what they wrote. */
+
+// ---------- after the visit: the salon and each professional are rated on their own ----------
+const visitPros = (b) => [...new Set(b.items.map((i) => i.staff).filter(Boolean))];
+const reviewed = (key) => S.reviews.some((r) => rkey(r) === key);
+const canReview = (id) => { const b = S.bookings.find((x) => x.id === id); return !!b && b.status === 'Completed' && (!reviewed(id) || visitPros(b).some((p) => !reviewed(`${id}:${p}`))); };
+function reviewFields(i, title, sub) {
+  return `<fieldset class="review-part stack"><legend>${title}</legend><small class="muted">${esc(sub)}</small><label class="field">Rating<select id="rr${i}"><option value="">Choose a rating</option>${[5, 4, 3, 2, 1].map((n) => `<option value="${n}">${n} ★</option>`).join('')}</select></label><label class="field">Review (optional)<textarea id="rt${i}" placeholder="Share your experience"></textarea></label></fieldset>`;
+}
+const reviewTargets = (b) => [null, ...visitPros(b)].filter((p) => !reviewed(p ? `${b.id}:${p}` : b.id));
+function reviewModal(id) {
+  const b = S.bookings.find((x) => x.id === id), where = salon(b.salon);
+  const parts = reviewTargets(b).map((p, i) => p
+    ? reviewFields(i, 'Rate your professional', `${staff(p)?.name || 'Your professional'} · ${b.items.filter((x) => x.staff === p).map((x) => x.name).join(', ')}`)
+    : reviewFields(i, 'Rate the salon', `${where.name} · ${where.area}`));
+  openModal('How was your visit?', `<div class="stack"><small class="muted">Visited on ${visitDate(b.date)}. Rate either one or both.</small>${parts.join('')}<label class="row"><input type="checkbox" id="rname" checked> Show my name and photo with this review</label>${button('Submit', `submitReview('${id}')`, 'btn wide')}</div>`);
+}
+function submitReview(id) {
+  const b = S.bookings.find((x) => x.id === id && x.owner === 'demo' && x.status === 'Completed');
+  if (!b) return;
+  const anonymous = !$('#rname').checked, added = [];
+  for (const [i, p] of reviewTargets(b).entries()) {
+    const rating = Number($(`#rr${i}`).value), text = $(`#rt${i}`).value.trim();
+    if (!rating) { if (text) return toast('Choose a rating to go with your words'); continue; }
+    const services = [...new Set(b.items.filter((x) => !p || x.staff === p).map((x) => x.name))];
+    added.push({ booking: id, salon: b.salon, rating, text, visit: b.date, services, anonymous, ...(anonymous ? {} : { author: S.profile.name }), ...(p ? { id: `${id}:${p}`, kind: 'staff', staff: [p] } : { id, staff: visitPros(b) }) });
+  }
+  if (!added.length) return toast('Rate the salon or your professional');
+  S.reviews.push(...added); save(); closeModal(); render(); toast('Review published');
+}
+
 function reviewsPanel(list) {
   const bars = [5, 4, 3, 2, 1].map((n) => { const c = list.filter((r) => r.rating === n).length; return `<div class="rbar"><span>${n}★</span><i><b style="width:${list.length ? (c / list.length) * 100 : 0}%"></b></i><span>${c}</span></div>`; }).join('');
-  return `<div class="card stack">${list.length ? `<div class="row"><strong class="total">${average(list)}</strong><small>${list.length} review${list.length > 1 ? 's' : ''} from completed visits</small></div><div>${bars}</div>` : ''}${reviewList(list.slice(0, 12), 'No reviews yet.')}</div>`;
+  return `<div class="card stack">${list.length ? `<div class="row"><strong class="total">${average(list)}</strong><small>${plural(list.length, 'rating')} · ${plural(written(list), 'written review')} from completed visits</small></div><div>${bars}</div>` : ''}${reviewList(list.slice(0, 12), 'No reviews yet.')}</div>`;
 }
-const reviewsTab = (s) => reviewsPanel(salonReviews(s.id));
+function setReviewScope(v) { reviewScope = v; render(); }
+function reviewsTab(s) {
+  if (role !== 'customer' || approvedBranches(s).length < 2) return reviewsPanel(salonReviews(s.id));
+  const all = reviewScope === 'all';
+  return `<div class="row wrap scope">${button(esc(s.area), "setReviewScope('branch')", all ? 'btn alt small' : 'btn small')}${button('All locations', "setReviewScope('all')", all ? 'btn small' : 'btn alt small')}</div>${reviewsPanel(all ? businessReviews(s) : salonReviews(s.id))}`;
+}
 function ownershipCard() {
   const b = S.workspace.business;
   if (!b) return '';
