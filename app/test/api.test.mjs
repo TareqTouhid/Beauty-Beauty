@@ -598,7 +598,7 @@ test('an owner adds a branch and switches to it; other branches stay separate', 
   assert.equal(S.seller, branch);
   assert.equal(S.bookings.length, 0);
   assert.equal(S.salons.find((s) => s.id === branch).verification, 'Submitted');
-  assert.equal(S.workspace.branches.length, 3); // two seeded branches plus this one
+  assert.equal(S.workspace.branches.length, 4); // three seeded branches plus this one
   assert.equal((await post(owner, '/api/context', { role: 'seller', salon: 's2' })).status, 403, 'not their branch');
   await post(owner, '/api/context', { role: 'seller', salon: 's1' });
   S = await owner.get();
@@ -869,7 +869,9 @@ test('a visitor gets approved salons, services and open times, and nothing perso
   assert.ok(approved.length && approved.length < all.length, 'unapproved salons are left out');
   for (const list of [S.services, S.staff, S.bookings]) assert.ok(list.every((x) => approved.includes(x.salon)));
   assert.ok(S.reviews.length, 'reviews are public');
-  assert.ok(S.reviews.every((r) => approved.includes(r.salon) && Object.keys(r).sort().join() === 'rating,salon,staff,text'), 'no author and no visit id');
+  const shown = ['author', 'kind', 'photo', 'rating', 'salon', 'services', 'staff', 'text', 'visit'];
+  assert.ok(S.reviews.every((r) => approved.includes(r.salon) && Object.keys(r).every((k) => shown.includes(k))), 'no account or booking id');
+  assert.ok(S.reviews.every((r) => r.visit && r.services.length), 'every review says when the visit was and what was done');
   for (const key of ['coupons', 'issues', 'ledger', 'waitlist', 'notifs', 'favorites', 'clients', 'complaints', 'refunds', 'payouts', 'audit', 'accessLog']) assert.deepEqual(S[key], [], key);
   assert.ok(S.bookings.length, 'taken times are still known');
   for (const b of S.bookings) {

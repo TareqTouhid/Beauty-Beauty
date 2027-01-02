@@ -283,6 +283,20 @@ html body.benchmark-mobile .shell:not(:has(>.hero-mini)) > .section:first-child 
 .tabs button { min-height: 44px; border-bottom: 2px solid transparent; font: var(--bb-t-button); color: var(--bb-text-secondary); }
 .tabs button[aria-selected=true] { color: var(--bb-text-primary); border-bottom-color: var(--bb-action-primary); }
 .area-name { font-size: 30px; }
+.area-bar { margin-top: var(--bb-s-4); }
+.area-bar svg { width: 16px; height: 16px; vertical-align: -3px; }
+.branch-pick { margin-top: var(--bb-s-3); display: grid; gap: var(--bb-s-2); }
+.branch-list { display: grid; gap: var(--bb-s-2); }
+.branch-card { display: grid; gap: var(--bb-s-1); padding: var(--bb-s-3) var(--bb-s-4); text-align: start; border: 1px solid var(--bb-border-subtle); border-radius: var(--bb-r-card); background: var(--bb-surface-card); }
+.branch-card b { font: var(--bb-t-card-title); }
+.branch-card.on { border-color: var(--bb-action-primary); background: var(--bb-selected-bg); }
+.branch-note { padding: var(--bb-s-3); border-radius: var(--bb-r-input); background: var(--bb-selected-bg); color: var(--bb-selected-text); }
+.review-by { display: flex; align-items: center; gap: var(--bb-s-3); margin-bottom: var(--bb-s-2); }
+.review-by div { display: grid; }
+.avatar.initial { display: inline-grid; place-items: center; flex: none; font-weight: var(--bb-w-semibold); }
+.review-part { border: 1px solid var(--bb-border-subtle); border-radius: var(--bb-r-card); padding: var(--bb-s-3); }
+.scope { margin-bottom: var(--bb-s-3); }
+.review > b, .review > small { display: block; }
 .hours { margin: 0; }
 .hours div, .facts div { display: flex; justify-content: space-between; gap: var(--bb-s-3); padding: 5px 0; font: var(--bb-t-label); }
 .hours dd, .facts dd { margin: 0; text-align: end; overflow-wrap: anywhere; }
