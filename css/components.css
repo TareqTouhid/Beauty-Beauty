@@ -283,6 +283,9 @@ html body.benchmark-mobile .shell:not(:has(>.hero-mini)) > .section:first-child 
 .tabs button { min-height: 44px; border-bottom: 2px solid transparent; font: var(--bb-t-button); color: var(--bb-text-secondary); }
 .tabs button[aria-selected=true] { color: var(--bb-text-primary); border-bottom-color: var(--bb-action-primary); }
 .area-name { font-size: 30px; }
+.rating-line { display: block; font-weight: var(--bb-w-semibold); }
+/* The rating sits in the card body, so the card takes the height of what is in it. */
+.benchmark-mobile .shell .salon-card { aspect-ratio: auto; }
 .area-bar { margin-top: var(--bb-s-4); }
 .area-bar svg { width: 16px; height: 16px; vertical-align: -3px; }
 .branch-pick { margin-top: var(--bb-s-3); display: grid; gap: var(--bb-s-2); }

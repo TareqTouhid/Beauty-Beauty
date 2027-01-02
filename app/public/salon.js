@@ -272,7 +272,7 @@ function branchPicker(s) {
   const list = byDistance(approvedBranches(s));
   if (list.length < 2) return '';
   const near = nearbyBranches(list), far = list.filter((x) => !near.includes(x)), area = esc(selectedLocation?.name || 'you');
-  const cardFor = (b) => { const on = !branchPending && b.id === s.id; return `<button type="button" class="branch-card${on ? ' on' : ''}" aria-pressed="${on}" onclick="openBranch('${b.id}')"><span class="row between"><b>${esc(b.area)}</b>${on ? pill('Selected') : ''}</span><small>${esc(b.address || '')}</small><small>${ratingLabel(salonReviews(b.id))}</small><small>${branchHours(b)}${Number.isFinite(locDistance(b.id)) ? ' · ' + kmTo(b.id) : ''}</small></button>`; };
+  const cardFor = (b) => { const on = !branchPending && b.id === s.id; return `<button type="button" class="branch-card${on ? ' on' : ''}" aria-pressed="${on}" onclick="openBranch('${b.id}')"><span class="row between"><b>${esc(b.area)}</b>${on ? pill('Selected') : ''}</span><small>${esc(b.address || '')}</small><b class="rating-line">${ratingLabel(salonReviews(b.id))}</b><small>${branchHours(b)}${Number.isFinite(locDistance(b.id)) ? ' · ' + kmTo(b.id) : ''}</small></button>`; };
   return `<section class="branch-pick" aria-label="Choose a location"><h2>Choose a location</h2><p class="muted">${near.length > 1 ? `${near.length} branches are near ${area}. Pick the one you will visit.` : near.length ? `1 branch is near ${area}.` : `No branch is within ${NEAR_KM} km of ${area}. The closest is listed first.`}</p>`
     + `${branchNote ? `<p class="branch-note" role="status">${esc(branchNote)}</p>` : ''}<div class="branch-list">${near.map(cardFor).join('')}</div>${far.length ? `<h3>${near.length ? 'Other locations' : 'All locations'}</h3><div class="branch-list">${far.map(cardFor).join('')}</div>` : ''}</section>`;
 }
@@ -288,6 +288,8 @@ const staffServices = (a) => S.services.filter((x) => x.salon === a.salon && x.a
 const written = (list) => list.filter((r) => r.text?.trim()).length;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 function ratingLabel(list) { return list.length ? `★ ${average(list)} · ${plural(list.length, 'rating')} · ${plural(written(list), 'review')}` : 'No reviews yet'; }
+/** For the narrow cards in a two-column grid, where the full line would wrap. */
+const shortRating = (list) => list.length ? `★ ${average(list)} · ${plural(list.length, 'rating')}` : 'No reviews yet';
 const salonReviews = (id) => S.reviews.filter((r) => r.salon === id && !r.hidden && r.kind !== 'staff');
 const businessReviews = (s) => approvedBranches(s).flatMap((b) => salonReviews(b.id));
 /** A link that opens this salon or team member directly, for anyone, signed in or not. */
@@ -311,7 +313,7 @@ function topBar(back, share) {
 function salonHead(s) {
   const branches = siblings(s).filter((x) => role !== 'customer' || x.approved);
   return `<div class="salon-head"><h1>${esc(s.name)}</h1><p class="muted">${esc(s.category || 'Beauty salon')}</p><p>${esc(s.description)}</p>`
-    + `<div class="row wrap">${pill(ratingLabel(role === 'customer' ? businessReviews(s) : salonReviews(s.id)))}</div></div>`
+    + `<b class="rating-line">${ratingLabel(role === 'customer' ? businessReviews(s) : salonReviews(s.id))}</b></div>`
     + (role === 'customer' ? areaLine() + branchPicker(s) : branches.length > 1 ? `<div class="branches" role="group" aria-label="Branches">${branches.map((b) => `<button type="button" class="${b.id === s.id ? 'on' : ''}" aria-pressed="${b.id === s.id}" onclick="openBranch('${b.id}')"><b>${esc(b.area)}</b><small>${b.main ? 'Main branch' : 'Branch'}</small></button>`).join('')}</div>` : '');
 }
 function salonTabs(s, owner) {
@@ -341,7 +343,7 @@ function providers(service) {
 function teamTab(s, owner) {
   const list = S.staff.filter((a) => a.salon === s.id && a.active);
   if (!list.length) return `<div class="empty">No team members yet.${owner && allowed('catalogue') ? '<br>' + button('Add a team member', 'staffModal()', 'btn small') : ''}</div>`;
-  return `<div class="grid cols2">${list.map((a) => { const r = ratingsFor(a.id); return `<button type="button" class="card stack person-card" onclick="openStaff('${a.id}')">${img(a.photo, 'avatar big', '')}<b>${esc(a.name)}</b><small>${esc(a.role || a.skills.join(' · '))}</small><small>${ratingLabel(r)}</small></button>`; }).join('')}</div>`;
+  return `<div class="grid cols2">${list.map((a) => { const r = ratingsFor(a.id); return `<button type="button" class="card stack person-card" onclick="openStaff('${a.id}')">${img(a.photo, 'avatar big', '')}<b>${esc(a.name)}</b><small>${esc(a.role || a.skills.join(' · '))}</small><b class="rating-line">${shortRating(r)}</b></button>`; }).join('')}</div>`;
 }
 const visitDate = (d) => new Date(d + 'T12:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 function reviewList(list, empty) {
@@ -454,7 +456,7 @@ function staffPage() {
     reviews: () => reviewsPanel(reviews),
   }[staffTab]();
   return `${topBar(button(icon('back') + (own ? ' Team' : ' Salon'), own ? "go('team')" : "go('salon')", 'backbtn'), salon(a.salon)?.approved && a.active && ['staff', a.id, `${a.name}, ${salon(a.salon).name}`])}`
-    + `<section class="card stack person-head">${img(a.photo, 'avatar huge', a.name)}<h1>${esc(a.name)}</h1><p class="muted">${esc(a.role || a.skills.join(' · '))} · ${esc(salon(a.salon)?.area || '')}</p><b>${ratingLabel(reviews)}</b>${own && a.phone ? `<a href="tel:${esc(a.phone)}">${esc(a.phone)}</a>` : ''}${own && allowed('catalogue') ? button('Edit details, services and schedule', `staffModal('${a.id}')`, 'btn alt') : ''}</section>`
+    + `<section class="card stack person-head">${img(a.photo, 'avatar huge', a.name)}<h1>${esc(a.name)}</h1><p class="muted">${esc(a.role || a.skills.join(' · '))} · ${esc(salon(a.salon)?.area || '')}</p><b class="rating-line">${ratingLabel(reviews)}</b>${own && a.phone ? `<a href="tel:${esc(a.phone)}">${esc(a.phone)}</a>` : ''}${own && allowed('catalogue') ? button('Edit details, services and schedule', `staffModal('${a.id}')`, 'btn alt') : ''}</section>`
     + `<section class="section"><div class="tabs" role="tablist">${tabs.map(([id, t]) => `<button type="button" role="tab" aria-selected="${staffTab === id}" onclick="setStaffTab('${id}')">${t}</button>`).join('')}</div><div role="tabpanel">${panel}</div></section>`;
 }
 
