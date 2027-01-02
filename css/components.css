@@ -279,7 +279,7 @@ html body.benchmark-mobile .shell:not(:has(>.hero-mini)) > .section:first-child 
 .branches button { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 130px; padding: 10px 14px; border: 1px solid var(--bb-border-subtle); border-radius: var(--bb-r-card); background: var(--bb-surface-card); }
 .branches button b { font: var(--bb-t-card-title); }
 .branches button.on { border-color: var(--bb-action-primary); background: var(--bb-selected-bg); }
-.tabs { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--bb-border-subtle); margin-bottom: var(--bb-s-4); }
+.tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border-bottom: 1px solid var(--bb-border-subtle); margin-bottom: var(--bb-s-4); }
 .tabs button { min-height: 44px; border-bottom: 2px solid transparent; font: var(--bb-t-button); color: var(--bb-text-secondary); }
 .tabs button[aria-selected=true] { color: var(--bb-text-primary); border-bottom-color: var(--bb-action-primary); }
 .area-name { font-size: 30px; }
@@ -298,6 +298,14 @@ html body.benchmark-mobile .shell:not(:has(>.hero-mini)) > .section:first-child 
 .filebtn { position: relative; cursor: pointer; }
 .filebtn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .filebtn:focus-within { outline: 3px solid var(--bb-focus-ring); outline-offset: 3px; }
+.staff-row { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: var(--bb-s-3) 0; border-top: 1px solid var(--bb-border-subtle); text-align: start; }
+.staff-row:first-child { border-top: 0; padding-top: 0; }
+.staff-row:last-child { padding-bottom: 0; }
+.staff-row b { font: var(--bb-t-card-title); }
+.shift-table { width: 100%; border-collapse: collapse; font: var(--bb-t-label); }
+.shift-table th, .shift-table td { background: none; text-align: start; padding: var(--bb-s-2) 0; border-bottom: 1px solid var(--bb-border-subtle); }
+.shift-table thead th { color: var(--bb-text-secondary); font: var(--bb-t-caption); }
+.shift-table tbody th { color: var(--bb-text-primary); font: var(--bb-t-label); }
 .setup { margin-bottom: var(--bb-s-4); }
 .setup-step { display: flex; align-items: center; gap: var(--bb-s-3); min-height: 44px; text-align: start; border-top: 1px solid var(--bb-border-subtle); }
 .setup-step.done .grow { color: var(--bb-text-secondary); }
