@@ -122,9 +122,9 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | ID | Requirement | Status | Notes |
 |---|---|---|---|
 | SA-A1 | Register a business | Partial | Admin creates the account |
-| SA-A2 | Submit for verification | Partial | Submit or resubmit for review; no document upload |
+| SA-A2 | Submit for verification | Partial | Owners register with a phone code (no SMS provider yet), upload Saudi documents (PDF, JPG or PNG up to 10 MB) and submit; admins can ask for one document again |
 | SA-A3 | Manage salon details | Partial | Name and description |
-| SA-A4 | Branches | Partial | Owners add branches and switch between them; each has its own hours, services and staff |
+| SA-A4 | Branches | Partial | Owners add branches with location name, map, contact and hours, pick the main branch and switch between them |
 | SA-A5 | Gallery | Missing |  |
 | SA-A6 | Contact information | Existing | Phone, email and address |
 | SA-A7 | Hours and availability | Partial | Opening hours and closed days enforced; no holidays or per-day hours |
@@ -200,8 +200,8 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | AD-A3 | Growth | Partial | Bookings by month and account counts |
 | AD-A4 | Operational issues | Existing | Overview has one queue for failed bookings, stuck payments, verification, ledger mismatches, refunds and cases (T58) |
 | AD-B1 | Registered salons | Existing | Searchable list |
-| AD-B2 | Applications | Existing | Application review with approve, request changes and reject, each non-approval with a reason; no legal documents are collected |
-| AD-B3 | Verification | Partial | Statuses and reasons; no document checklist |
+| AD-B2 | Applications | Existing | Application review with approve, request changes and reject, each non-approval with a reason; uploaded documents are listed for the reviewer |
+| AD-B3 | Verification | Partial | Statuses and reasons; document list per application with view and ask-again. Checking is manual |
 | AD-B4 | Salon listing status | Existing | Listing status with reason; affected customers told. Each branch has its own status (AD-B6) |
 | AD-B5 | Review profiles and catalogues | Partial | Catalogue table |
 | AD-B6 | Branches | Existing | Branch detail shows services, team, booking counts, cases, history and listing actions |
@@ -435,7 +435,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | CA-G4 | Simulated | External provider | T20 | Card disputes need a payment gateway, which you have ruled out for now. |
 | CA-G5 | Works, with a gap | Code | T19 | Add attachments and a help article list. |
 | SA-A1 | Works, with a gap | Code | T14 | Add a public business registration form that lands in the approval queue. |
-| SA-A2 | Works, with a gap | External provider | T18 | Document upload needs file storage. |
+| SA-A2 | Works, with a gap | External provider | T18 | Phone codes need an SMS provider; the online demo keeps only document names. |
 | SA-A3 | Works, with a gap | Code | No test | Let salons edit address, contact and policy text with validation tests. |
 | SA-A4 | Works, with a gap | Code | T36 | Add owner temporary closure, branch comparison and moving staff between branches. |
 | SA-A7 | Works, with a gap | Data model | T23 | Add holidays and per-day hours. |
@@ -458,7 +458,7 @@ Every area marked Missing is listed here with the reason. Areas marked Partial s
 | AD-A1 | Works, with a gap | Code | No test | Add date range and more marketplace measures. |
 | AD-A2 | Works, with a gap | Code | No test | Add filters by salon, area and date. |
 | AD-A3 | Works, with a gap | Code | No test | Add retention and new versus returning. |
-| AD-B3 | Works, with a gap | External provider | T18 | Document checklist needs uploads and file storage. |
+| AD-B3 | Works, with a gap | External provider | T18 | No automatic check against the ministry or Balady. |
 | AD-B5 | Works, with a gap | Code | No test | Add a salon profile review page next to its catalogue. |
 | AD-B7 | Works, with a gap | Code | T19 | Add complaint status and trend per salon. |
 | AD-C6 | Works, with a gap | Product decision | T29 | Decide which other corrections an admin may make. |

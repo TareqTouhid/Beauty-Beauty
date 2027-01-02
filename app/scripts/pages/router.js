@@ -27,7 +27,7 @@ function commit(store) {
 }
 
 /** The demo account behind ?as=, acting in whichever app and branch was last picked. */
-function acting(store, as) { return store.actingUser(store.userById(ROLE_USER[as] || ROLE_USER.customer), store.getKv('ctx:demo:' + as)); }
+function acting(store, as) { return store.actingUser(store.userById((as === 'seller' && store.getKv('demoOwner')) || ROLE_USER[as] || ROLE_USER.customer), store.getKv('ctx:demo:' + as)); }
 
 // ---------- live sync between frames (stands in for server-sent events) ----------
 const listeners = new Set();
@@ -68,6 +68,24 @@ function handle(url, init) {
       commit(store); broadcast(tab);
     }
     if (method === 'POST' && path === '/api/context') out = store.setContext(user.id, 'demo:' + as, body()) ? reply(200, { ok: true }) : reply(403, { error: 'You do not have that role.' });
+    if (method === 'POST' && path === '/api/otp') { try { out = reply(200, { ok: true, ...store.sendOtp(body().phone) }); } catch (e) { out = reply(400, { error: e.message }); } }
+    if (method === 'POST' && path === '/api/register-salon') {
+      // There is no sign-in here: whoever is registering owns the salon, and the demo's salon app becomes theirs.
+      try {
+        const made = store.registerSalon(body(), user.role === 'admin' ? null : user);
+        store.setKv('demoOwner', made.userId);
+        store.setContext(made.userId, 'demo:seller', { role: 'seller', salon: made.salon });
+        commit(store); broadcast('');
+        out = reply(200, { ok: true, salon: made.salon });
+      } catch (e) { out = reply(400, { error: e.message }); }
+    }
+    if (method === 'POST' && (path.startsWith('/api/documents') || path === '/api/admin/documents/reject')) {
+      try {
+        const input = body(), bytes = Uint8Array.from(atob(String(input.data || '')), (c) => c.charCodeAt(0));
+        const r = path === '/api/documents' ? store.addDocument(user, input, bytes, false) : path === '/api/documents/remove' ? store.removeDocument(user, input) : store.rejectDocument(user, input);
+        out = reply(200, { ok: true, ...r }); commit(store); broadcast('');
+      } catch (e) { out = reply(400, { error: e.message }); }
+    }
     if (method === 'POST' && path.startsWith('/api/business/')) {
       try { out = reply(200, { ok: true, ...store.businessAction(user, path.slice('/api/business/'.length), body()) }); commit(store); broadcast(''); } catch (e) { out = reply(400, { error: e.message }); }
     }

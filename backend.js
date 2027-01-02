@@ -380,10 +380,79 @@ const MEMBER_ROLES = {
   finance: ['money'],
 };
 
+// Salon registration and business verification rules. Pure, no I/O: the server and the static demo share it.
+const BUSINESS_TYPES = ['Beauty salon', 'Hair salon', 'Nail salon', 'Spa and wellness', 'Barbershop', 'Makeup studio', 'Skincare clinic', 'Other'];
+const LEGAL_TYPES = ['Sole establishment', 'Partnership', 'Limited liability company'];
+const MAX_DOC_BYTES = 10 * 1024 * 1024;
+/** `scope` is who the document belongs to: the whole business, or one branch. `legal` limits it to one structure. */
+const DOC_TYPES = [
+  { id: 'national_id', label: "Owner's National ID or Iqama", hint: 'Both sides, in one PDF or a clear photo.', scope: 'business', required: true },
+  { id: 'commercial_registration', label: 'Commercial Registration (CR)', hint: 'From the Ministry of Commerce. One registration covers all your branches.', scope: 'business', required: true },
+  { id: 'municipal_licence', label: 'Municipal licence (Balady)', hint: 'The current activity licence for this branch.', scope: 'branch', required: true },
+  { id: 'national_address', label: 'National Address certificate', hint: 'The Saudi Post (SPL) certificate for this branch.', scope: 'branch', required: false },
+  { id: 'vat', label: 'VAT registration certificate', hint: 'If the business is registered for VAT with ZATCA.', scope: 'business', required: false },
+  { id: 'articles', label: 'Articles of association', hint: 'The current version for your company.', scope: 'business', required: true, legal: 'Limited liability company' },
+  { id: 'partnership', label: 'Partnership agreement', hint: 'Signed by the partners.', scope: 'business', required: true, legal: 'Partnership' },
+  { id: 'authorisation', label: 'Authorisation letter', hint: 'Only if you are not the owner.', scope: 'business', required: false },
+];
+const docTypesFor = (legal) => DOC_TYPES.filter((t) => !t.legal || t.legal === legal);
+
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+const cleanPhone = (p) => String(p ?? '').replace(/[\s()-]/g, '');
+const validPhone = (p) => /^\+?\d{9,15}$/.test(cleanPhone(p));
+
+/** One branch as entered on the form. Returns the cleaned record, or throws with what to fix. */
+function cleanBranch(b = {}) {
+  const text = (v, max) => String(v ?? '').trim().slice(0, max);
+  const area = text(b.area, 60), address = text(b.address, 200), phone = text(b.phone, 30), email = text(b.email, 120);
+  if (!area) throw new Error('Enter the location name, such as Al Olaya.');
+  if (!address) throw new Error('Enter the full address.');
+  if (!validPhone(phone)) throw new Error('Enter a valid branch phone number.');
+  if (email && !EMAIL.test(email)) throw new Error('Enter a valid branch email, or leave it empty.');
+  const out = { area, address, phone, email };
+  const lat = Number(b.lat), lng = Number(b.lng);
+  if (!(Number.isFinite(lat) && Number.isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && (lat || lng))) throw new Error('Set the map location for this branch.');
+  Object.assign(out, { lat, lng });
+  const time = (v) => Number.isInteger(v) && v >= 0 && v <= 1440;
+  if (!(time(b.openTime) && time(b.closeTime) && b.openTime < b.closeTime)) throw new Error('Set opening and closing times.');
+  Object.assign(out, { openTime: b.openTime, closeTime: b.closeTime });
+  out.closedDays = [...new Set((Array.isArray(b.closedDays) ? b.closedDays : []).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].slice(0, 6);
+  return out;
+}
+
+function cleanBusiness(b = {}) {
+  const name = String(b.name ?? '').trim().slice(0, 80), description = String(b.description ?? '').trim().slice(0, 500);
+  if (!name) throw new Error('Enter the business name.');
+  if (!BUSINESS_TYPES.includes(b.category)) throw new Error('Choose a business type.');
+  if (description.length < 10) throw new Error('Describe the business in a sentence or two.');
+  if (!LEGAL_TYPES.includes(b.legal)) throw new Error('Choose how the business is registered.');
+  return { name, description, category: b.category, legal: b.legal };
+}
+
+/** Accepts a PDF, JPG or PNG up to 10 MB, judged by its first bytes and not by its name. */
+function checkDocument(bytes) {
+  if (!bytes?.length) throw new Error('That file is empty. Choose another one.');
+  if (bytes.length > MAX_DOC_BYTES) throw new Error('That file is over 10 MB. Compress it or take a smaller photo.');
+  const starts = (...sig) => sig.every((v, i) => bytes[i] === v);
+  const broken = 'That file looks damaged or incomplete. Export or photograph it again.';
+  const tail = (n) => Array.from(bytes.slice(-n), (c) => String.fromCharCode(c)).join('');
+  if (starts(0x25, 0x50, 0x44, 0x46)) {
+    if (!tail(1024).includes('%%EOF')) throw new Error(broken);
+    for (let i = 0; i < bytes.length - 8; i++) {
+      // "/Encrypt" in the file means it opens only with a password.
+      if (bytes[i] === 47 && String.fromCharCode(...bytes.slice(i, i + 8)) === '/Encrypt') throw new Error('That PDF is password protected. Remove the password and upload it again.');
+    }
+    return 'application/pdf';
+  }
+  if (starts(0x89, 0x50, 0x4e, 0x47)) { if (!tail(12).includes('IEND')) throw new Error(broken); return 'image/png'; }
+  if (starts(0xff, 0xd8, 0xff)) { if (!tail(64).includes('\xff\xd9')) throw new Error(broken); return 'image/jpeg'; }
+  throw new Error('Use a PDF, JPG or PNG file.');
+}
+
 // SQLite persistence, role-scoped state projection and server-side validation.
 
 
-const SEED = {"salons":[{"id":"s1","name":"The Violet Room","area":"Al Olaya","distance":"1.2 km","photo":"salon","rating":4.9,"approved":true,"openTime":540,"closeTime":1080,"description":"A considered space for hair, skin and nails. Slow beauty, exceptional craft."},{"id":"s2","name":"Maison Bloom","area":"Al Malqa","distance":"3.8 km","photo":"studio","rating":4.8,"approved":true,"description":"Independent stylists and a thoughtful ritual for every guest."},{"id":"s3","name":"Studio Nude","area":"Al Nakheel","distance":"5.1 km","photo":"beauty","rating":4.7,"approved":true,"description":"Quiet luxury, soft textures and skilled hands."},{"id":"s4","name":"Lumière Beauty","area":"Al Yasmin","distance":"6.2 km","photo":"salon","rating":0,"approved":false,"description":"New salon awaiting verification."}],"services":[{"id":"h1-s1","salon":"s1","name":"Hair styling","category":"Hair","duration":45,"price":120,"photo":"hair","active":true,"resource":"Hair"},{"id":"h1-s1v","salon":"s1","name":"Hair styling, long hair","category":"Hair","duration":60,"price":150,"photo":"hair","active":true,"resource":"Hair","variantOf":"h1-s1","description":"More time for long or thick hair."},{"id":"h1-s1a","salon":"s1","name":"Scalp massage","category":"Hair","duration":15,"price":40,"photo":"hair","active":true,"resource":"Hair","addonFor":"h1-s1","description":"Added to a styling visit."},{"id":"h1-s2","salon":"s2","name":"Hair styling","category":"Hair","duration":45,"price":130,"photo":"hair","active":true,"resource":"Hair"},{"id":"h1-s3","salon":"s3","name":"Hair styling","category":"Hair","duration":45,"price":140,"photo":"hair","active":true,"resource":"Hair"},{"id":"h2-s1","salon":"s1","name":"Cut & finish","category":"Hair","duration":60,"price":160,"photo":"hair","active":true,"resource":"Hair"},{"id":"h2-s2","salon":"s2","name":"Cut & finish","category":"Hair","duration":60,"price":170,"photo":"hair","active":true,"resource":"Hair"},{"id":"h2-s3","salon":"s3","name":"Cut & finish","category":"Hair","duration":60,"price":180,"photo":"hair","active":true,"resource":"Hair"},{"id":"n1-s1","salon":"s1","name":"Signature manicure","category":"Nails","duration":30,"price":80,"photo":"nails","active":true,"resource":"Nails"},{"id":"n1-s2","salon":"s2","name":"Signature manicure","category":"Nails","duration":30,"price":90,"photo":"nails","active":true,"resource":"Nails"},{"id":"n1-s3","salon":"s3","name":"Signature manicure","category":"Nails","duration":30,"price":100,"photo":"nails","active":true,"resource":"Nails"},{"id":"n2-s1","salon":"s1","name":"Gel manicure","category":"Nails","duration":45,"price":110,"photo":"nails","active":true,"resource":"Nails"},{"id":"n2-s2","salon":"s2","name":"Gel manicure","category":"Nails","duration":45,"price":120,"photo":"nails","active":true,"resource":"Nails"},{"id":"n2-s3","salon":"s3","name":"Gel manicure","category":"Nails","duration":45,"price":130,"photo":"nails","active":true,"resource":"Nails"},{"id":"f1-s1","salon":"s1","name":"Hydrating facial","category":"Skin","duration":60,"price":180,"photo":"facial","active":true,"resource":"Skin"},{"id":"f1-s2","salon":"s2","name":"Hydrating facial","category":"Skin","duration":60,"price":190,"photo":"facial","active":true,"resource":"Skin"},{"id":"f1-s3","salon":"s3","name":"Hydrating facial","category":"Skin","duration":60,"price":200,"photo":"facial","active":true,"resource":"Skin"},{"id":"m1-s1","salon":"s1","name":"Soft glam makeup","category":"Makeup","duration":60,"price":220,"photo":"makeup","active":true,"resource":"Makeup"},{"id":"m1-s2","salon":"s2","name":"Soft glam makeup","category":"Makeup","duration":60,"price":230,"photo":"makeup","active":true,"resource":"Makeup"},{"id":"m1-s3","salon":"s3","name":"Soft glam makeup","category":"Makeup","duration":60,"price":240,"photo":"makeup","active":true,"resource":"Makeup"},{"id":"s1a-s1","salon":"s1","name":"Relaxing massage","category":"Wellness","duration":60,"price":190,"photo":"spa","active":true,"resource":"Wellness"},{"id":"s1a-s2","salon":"s2","name":"Relaxing massage","category":"Wellness","duration":60,"price":200,"photo":"spa","active":true,"resource":"Wellness"},{"id":"s1a-s3","salon":"s3","name":"Relaxing massage","category":"Wellness","duration":60,"price":210,"photo":"spa","active":true,"resource":"Wellness"}],"staff":[{"id":"s1a","salon":"s1","name":"Layla Hassan","photo":"portrait1","skills":["Hair","Makeup"],"start":540,"end":1080,"breakStart":780,"breakEnd":810,"active":true},{"id":"s1b","salon":"s1","name":"Noura Ali","photo":"portrait2","skills":["Nails","Skin"],"start":540,"end":1080,"breakStart":780,"breakEnd":810,"active":true},{"id":"s1c","salon":"s1","name":"Reem Khalid","photo":"portrait3","skills":["Hair","Skin","Wellness","Nails"],"start":540,"end":1080,"breakStart":780,"breakEnd":810,"active":true},{"id":"s2a","salon":"s2","name":"Maya Noor","photo":"portrait1","skills":["Hair","Makeup"],"start":540,"end":1080,"breakStart":780,"breakEnd":810,"active":true},{"id":"s2b","salon":"s2","name":"Amina Rose","photo":"portrait2","skills":["Nails","Skin"],"start":540,"end":1080,"breakStart":780,"breakEnd":810,"active":true},{"id":"s2c","salon":"s2","name":"Jana Adel","photo":"portrait3","skills":["Hair","Skin","Wellness","Nails"],"start":540,"end":1080,"breakStart":780,"breakEnd":810,"active":true},{"id":"s3a","salon":"s3","name":"Sara Amal","photo":"portrait1","skills":["Hair","Makeup"],"start":540,"end":1080,"breakStart":780,"breakEnd":810,"active":true},{"id":"s3b","salon":"s3","name":"Hana Noor","photo":"portrait2","skills":["Nails","Skin"],"start":540,"end":1080,"breakStart":780,"breakEnd":810,"active":true},{"id":"s3c","salon":"s3","name":"Leen Omar","photo":"portrait3","skills":["Hair","Skin","Wellness","Nails"],"start":540,"end":1080,"breakStart":780,"breakEnd":810,"active":true}],"bookings":[{"id":"BB-1001","salon":"s1","customer":"Mariam A.","owner":"demo","date":"2027-01-24","start":540,"end":585,"items":[{"service":"h1-s1","name":"Hair styling","staff":"s1a","start":540,"end":585,"price":120,"resource":"Hair"}],"total":120,"status":"Confirmed","payment":"Authorized","code":"4821","delay":0},{"id":"BB-1002","salon":"s1","customer":"Dina M.","owner":"other","date":"2027-01-24","start":585,"end":615,"items":[{"service":"n1-s1","name":"Signature manicure","staff":"s1b","start":585,"end":615,"price":80,"progress":"In service","resource":"Nails"}],"total":80,"status":"In service","payment":"Captured","code":"6138","delay":15},{"id":"BB-1003","salon":"s1","customer":"Hana S.","owner":"other","date":"2027-01-24","start":630,"end":690,"items":[{"service":"f1-s1","name":"Hydrating facial","staff":"s1c","start":630,"end":690,"price":180,"resource":"Skin"}],"total":180,"status":"Confirmed","payment":"Authorized","code":"2519","delay":0},{"id":"BB-0992","salon":"s1","customer":"Mariam A.","owner":"demo","date":"2027-01-22","start":660,"end":690,"items":[{"service":"n1-s1","name":"Signature manicure","staff":"s1b","start":660,"end":690,"price":80,"resource":"Nails"}],"total":80,"status":"Completed","payment":"Captured","code":"3419","delay":0},{"id":"BB-1021","salon":"s1","customer":"Lina K.","owner":"other","date":"2027-01-24","start":630,"end":675,"items":[{"service":"h1-s1","name":"Hair styling","staff":"s1a","start":630,"end":675,"price":120,"resource":"Hair"}],"total":120,"status":"Confirmed","payment":"Pay at salon (demo)","code":"4121","delay":0},{"id":"BB-1022","salon":"s1","customer":"Sara T.","owner":"other","date":"2027-01-23","start":660,"end":705,"items":[{"service":"h1-s1","name":"Hair styling","staff":"s1a","start":660,"end":705,"price":120,"resource":"Hair"}],"total":120,"status":"Confirmed","payment":"Pay at salon (demo)","code":"4122","delay":0},{"id":"BB-1023","salon":"s1","customer":"Nada F.","owner":"other","date":"2027-01-30","start":600,"end":630,"items":[{"service":"n1-s1","name":"Signature manicure","staff":"s1b","start":600,"end":630,"price":80,"resource":"Nails"}],"total":80,"status":"Confirmed","payment":"Pay at salon (demo)","code":"4123","delay":0},{"id":"BB-1024","salon":"s1","customer":"Rana H.","owner":"other","date":"2027-01-30","start":600,"end":645,"items":[{"service":"h1-s1","name":"Hair styling","staff":"s1a","start":600,"end":645,"price":120,"resource":"Hair"}],"total":120,"status":"Confirmed","payment":"Pay at salon (demo)","code":"4124","delay":0},{"id":"BB-1025","salon":"s1","customer":"Huda M.","owner":"other","date":"2027-01-31","start":720,"end":765,"items":[{"service":"h1-s1","name":"Hair styling","staff":"s1a","start":720,"end":765,"price":120,"resource":"Hair"}],"total":120,"status":"Confirmed","payment":"Pay at salon (demo)","code":"4125","delay":0}],"favorites":["s2"],"coupons":[{"code":"GLOW10","percent":10,"active":true,"salon":"s1"}],"issues":[{"id":"T-201","owner":"other","subject":"Refund clarification","detail":"Customer asked about refund timing.","status":"Open"}],"reviews":[],"notifs":[{"role":"customer","text":"Your appointment is confirmed. See you at The Violet Room!","read":false}],"ledger":[{"id":"TX-1002","booking":"BB-1002","type":"Capture","amount":80,"date":"2027-01-24"},{"id":"TX-0992","booking":"BB-0992","type":"Capture","amount":80,"date":"2027-01-22"}],"seller":"s1","evalRun":null,"settings":{"commission":12,"cancelHours":24,"deposit":20},"waitlist":[{"id":"W1","customer":"Nadia R.","service":"n1-s1","date":"2027-01-24","status":"Waiting"}]};
+const SEED = {"salons":[{"id":"s1","name":"The Violet Room","area":"Al Olaya","distance":"1.2 km","photo":"salon","rating":4.9,"approved":true,"openTime":540,"closeTime":1080,"description":"A considered space for hair, skin and nails. Slow beauty, exceptional craft.","category":"Beauty salon","address":"King Fahd Road, Al Olaya, Riyadh","phone":"+966110000001","lat":24.695,"lng":46.681},{"id":"s2","name":"Maison Bloom","area":"Al Malqa","distance":"3.8 km","photo":"studio","rating":4.8,"approved":true,"description":"Independent stylists and a thoughtful ritual for every guest.","category":"Hair salon","address":"Anas Ibn Malik Road, Al Malqa, Riyadh","phone":"+966110000002","lat":24.794,"lng":46.617},{"id":"s3","name":"Studio Nude","area":"Al Nakheel","distance":"5.1 km","photo":"beauty","rating":4.7,"approved":true,"description":"Quiet luxury, soft textures and skilled hands.","category":"Skincare clinic","address":"Al Nakheel District, Riyadh","phone":"+966110000003","lat":24.747,"lng":46.649},{"id":"s4","name":"Lumière Beauty","area":"Al Yasmin","distance":"6.2 km","photo":"salon","rating":0,"approved":false,"description":"New salon awaiting verification."},{"id":"s5","businessId":"biz-s1","name":"The Violet Room","area":"Al Malqa","distance":"4.4 km","photo":"studio","rating":0,"approved":true,"openTime":600,"closeTime":1200,"description":"A considered space for hair, skin and nails. Slow beauty, exceptional craft.","category":"Beauty salon","address":"Anas Ibn Malik Road, Al Malqa, Riyadh","phone":"+966110000005","lat":24.801,"lng":46.612}],"services":[{"id":"h1-s1","salon":"s1","name":"Hair styling","category":"Hair","duration":45,"price":120,"photo":"hair","active":true,"resource":"Hair"},{"id":"h1-s1v","salon":"s1","name":"Hair styling, long hair","category":"Hair","duration":60,"price":150,"photo":"hair","active":true,"resource":"Hair","variantOf":"h1-s1","description":"More time for long or thick hair."},{"id":"h1-s1a","salon":"s1","name":"Scalp massage","category":"Hair","duration":15,"price":40,"photo":"hair","active":true,"resource":"Hair","addonFor":"h1-s1","description":"Added to a styling visit."},{"id":"h1-s2","salon":"s2","name":"Hair styling","category":"Hair","duration":45,"price":130,"photo":"hair","active":true,"resource":"Hair"},{"id":"h1-s3","salon":"s3","name":"Hair styling","category":"Hair","duration":45,"price":140,"photo":"hair","active":true,"resource":"Hair"},{"id":"h2-s1","salon":"s1","name":"Cut & finish","category":"Hair","duration":60,"price":160,"photo":"hair","active":true,"resource":"Hair"},{"id":"h2-s2","salon":"s2","name":"Cut & finish","category":"Hair","duration":60,"price":170,"photo":"hair","active":true,"resource":"Hair"},{"id":"h2-s3","salon":"s3","name":"Cut & finish","category":"Hair","duration":60,"price":180,"photo":"hair","active":true,"resource":"Hair"},{"id":"n1-s1","salon":"s1","name":"Signature manicure","category":"Nails","duration":30,"price":80,"photo":"nails","active":true,"resource":"Nails"},{"id":"n1-s2","salon":"s2","name":"Signature manicure","category":"Nails","duration":30,"price":90,"photo":"nails","active":true,"resource":"Nails"},{"id":"n1-s3","salon":"s3","name":"Signature manicure","category":"Nails","duration":30,"price":100,"photo":"nails","active":true,"resource":"Nails"},{"id":"n2-s1","salon":"s1","name":"Gel manicure","category":"Nails","duration":45,"price":110,"photo":"nails","active":true,"resource":"Nails"},{"id":"n2-s2","salon":"s2","name":"Gel manicure","category":"Nails","duration":45,"price":120,"photo":"nails","active":true,"resource":"Nails"},{"id":"n2-s3","salon":"s3","name":"Gel manicure","category":"Nails","duration":45,"price":130,"photo":"nails","active":true,"resource":"Nails"},{"id":"f1-s1","salon":"s1","name":"Hydrating facial","category":"Skin","duration":60,"price":180,"photo":"facial","active":true,"resource":"Skin"},{"id":"f1-s2","salon":"s2","name":"Hydrating facial","category":"Skin","duration":60,"price":190,"photo":"facial","active":true,"resource":"Skin"},{"id":"f1-s3","salon":"s3","name":"Hydrating facial","category":"Skin","duration":60,"price":200,"photo":"facial","active":true,"resource":"Skin"},{"id":"m1-s1","salon":"s1","name":"Soft glam makeup","category":"Makeup","duration":60,"price":220,"photo":"makeup","active":true,"resource":"Makeup"},{"id":"m1-s2","salon":"s2","name":"Soft glam makeup","category":"Makeup","duration":60,"price":230,"photo":"makeup","active":true,"resource":"Makeup"},{"id":"m1-s3","salon":"s3","name":"Soft glam makeup","category":"Makeup","duration":60,"price":240,"photo":"makeup","active":true,"resource":"Makeup"},{"id":"s1a-s1","salon":"s1","name":"Relaxing massage","category":"Wellness","duration":60,"price":190,"photo":"spa","active":true,"resource":"Wellness"},{"id":"s1a-s2","salon":"s2","name":"Relaxing massage","category":"Wellness","duration":60,"price":200,"photo":"spa","active":true,"resource":"Wellness"},{"id":"s1a-s3","salon":"s3","name":"Relaxing massage","category":"Wellness","duration":60,"price":210,"photo":"spa","active":true,"resource":"Wellness"},{"id":"b5-s1","salon":"s5","name":"Blow-dry & style","category":"Hair","duration":45,"price":110,"photo":"hair","active":true,"resource":"Hair"},{"id":"b5-s2","salon":"s5","name":"Gel manicure","category":"Nails","duration":45,"price":95,"photo":"nails","active":true,"resource":"Nails"}],"staff":[{"id":"s1a","salon":"s1","name":"Layla Hassan","photo":"portrait1","skills":["Hair","Makeup"],"start":540,"end":1080,"breakStart":780,"breakEnd":810,"active":true,"role":"Senior stylist"},{"id":"s1b","salon":"s1","name":"Noura Ali","photo":"portrait2","skills":["Nails","Skin"],"start":540,"end":1080,"breakStart":780,"breakEnd":810,"active":true,"role":"Nail technician"},{"id":"s1c","salon":"s1","name":"Reem Khalid","photo":"portrait3","skills":["Hair","Skin","Wellness","Nails"],"start":540,"end":1080,"breakStart":780,"breakEnd":810,"active":true,"role":"Skin therapist"},{"id":"s2a","salon":"s2","name":"Maya Noor","photo":"portrait1","skills":["Hair","Makeup"],"start":540,"end":1080,"breakStart":780,"breakEnd":810,"active":true},{"id":"s2b","salon":"s2","name":"Amina Rose","photo":"portrait2","skills":["Nails","Skin"],"start":540,"end":1080,"breakStart":780,"breakEnd":810,"active":true},{"id":"s2c","salon":"s2","name":"Jana Adel","photo":"portrait3","skills":["Hair","Skin","Wellness","Nails"],"start":540,"end":1080,"breakStart":780,"breakEnd":810,"active":true},{"id":"s3a","salon":"s3","name":"Sara Amal","photo":"portrait1","skills":["Hair","Makeup"],"start":540,"end":1080,"breakStart":780,"breakEnd":810,"active":true},{"id":"s3b","salon":"s3","name":"Hana Noor","photo":"portrait2","skills":["Nails","Skin"],"start":540,"end":1080,"breakStart":780,"breakEnd":810,"active":true},{"id":"s3c","salon":"s3","name":"Leen Omar","photo":"portrait3","skills":["Hair","Skin","Wellness","Nails"],"start":540,"end":1080,"breakStart":780,"breakEnd":810,"active":true},{"id":"s5a","salon":"s5","name":"Dana Yusuf","role":"Senior stylist","photo":"portrait3","skills":["Hair","Nails"],"start":600,"end":1200,"breakStart":840,"breakEnd":870,"active":true}],"bookings":[{"id":"BB-1001","salon":"s1","customer":"Mariam A.","owner":"demo","date":"2027-01-24","start":540,"end":585,"items":[{"service":"h1-s1","name":"Hair styling","staff":"s1a","start":540,"end":585,"price":120,"resource":"Hair"}],"total":120,"status":"Confirmed","payment":"Authorized","code":"4821","delay":0},{"id":"BB-1002","salon":"s1","customer":"Dina M.","owner":"other","date":"2027-01-24","start":585,"end":615,"items":[{"service":"n1-s1","name":"Signature manicure","staff":"s1b","start":585,"end":615,"price":80,"progress":"In service","resource":"Nails"}],"total":80,"status":"In service","payment":"Captured","code":"6138","delay":15},{"id":"BB-1003","salon":"s1","customer":"Hana S.","owner":"other","date":"2027-01-24","start":630,"end":690,"items":[{"service":"f1-s1","name":"Hydrating facial","staff":"s1c","start":630,"end":690,"price":180,"resource":"Skin"}],"total":180,"status":"Confirmed","payment":"Authorized","code":"2519","delay":0},{"id":"BB-0992","salon":"s1","customer":"Mariam A.","owner":"demo","date":"2027-01-22","start":660,"end":690,"items":[{"service":"n1-s1","name":"Signature manicure","staff":"s1b","start":660,"end":690,"price":80,"resource":"Nails"}],"total":80,"status":"Completed","payment":"Captured","code":"3419","delay":0},{"id":"BB-1021","salon":"s1","customer":"Lina K.","owner":"other","date":"2027-01-24","start":630,"end":675,"items":[{"service":"h1-s1","name":"Hair styling","staff":"s1a","start":630,"end":675,"price":120,"resource":"Hair"}],"total":120,"status":"Confirmed","payment":"Pay at salon (demo)","code":"4121","delay":0},{"id":"BB-1022","salon":"s1","customer":"Sara T.","owner":"other","date":"2027-01-23","start":660,"end":705,"items":[{"service":"h1-s1","name":"Hair styling","staff":"s1a","start":660,"end":705,"price":120,"resource":"Hair"}],"total":120,"status":"Confirmed","payment":"Pay at salon (demo)","code":"4122","delay":0},{"id":"BB-1023","salon":"s1","customer":"Nada F.","owner":"other","date":"2027-01-30","start":600,"end":630,"items":[{"service":"n1-s1","name":"Signature manicure","staff":"s1b","start":600,"end":630,"price":80,"resource":"Nails"}],"total":80,"status":"Confirmed","payment":"Pay at salon (demo)","code":"4123","delay":0},{"id":"BB-1024","salon":"s1","customer":"Rana H.","owner":"other","date":"2027-01-30","start":600,"end":645,"items":[{"service":"h1-s1","name":"Hair styling","staff":"s1a","start":600,"end":645,"price":120,"resource":"Hair"}],"total":120,"status":"Confirmed","payment":"Pay at salon (demo)","code":"4124","delay":0},{"id":"BB-1025","salon":"s1","customer":"Huda M.","owner":"other","date":"2027-01-31","start":720,"end":765,"items":[{"service":"h1-s1","name":"Hair styling","staff":"s1a","start":720,"end":765,"price":120,"resource":"Hair"}],"total":120,"status":"Confirmed","payment":"Pay at salon (demo)","code":"4125","delay":0}],"favorites":["s2"],"coupons":[{"code":"GLOW10","percent":10,"active":true,"salon":"s1"}],"issues":[{"id":"T-201","owner":"other","subject":"Refund clarification","detail":"Customer asked about refund timing.","status":"Open"}],"reviews":[],"notifs":[{"role":"customer","text":"Your appointment is confirmed. See you at The Violet Room!","read":false}],"ledger":[{"id":"TX-1002","booking":"BB-1002","type":"Capture","amount":80,"date":"2027-01-24"},{"id":"TX-0992","booking":"BB-0992","type":"Capture","amount":80,"date":"2027-01-22"}],"seller":"s1","evalRun":null,"settings":{"commission":12,"cancelHours":24,"deposit":20},"waitlist":[{"id":"W1","customer":"Nadia R.","service":"n1-s1","date":"2027-01-24","status":"Waiting"}],"pastReviews":[{"booking":"BB-0910","salon":"s1","staff":["s1a"],"rating":5,"text":"Layla listened first and the cut has kept its shape."},{"booking":"BB-0911","salon":"s1","staff":["s1a"],"rating":5,"text":"Calm, precise and on time."},{"booking":"BB-0912","salon":"s1","staff":["s1a"],"rating":5,"text":"Best styling I have had in Riyadh."},{"booking":"BB-0913","salon":"s1","staff":["s1b"],"rating":5,"text":"Neat work and very gentle."},{"booking":"BB-0914","salon":"s1","staff":["s1b"],"rating":4,"text":"Lovely manicure. Started a few minutes late."},{"booking":"BB-0915","salon":"s1","staff":["s1b"],"rating":5,"text":"The colour lasted two weeks."},{"booking":"BB-0916","salon":"s1","staff":["s1c"],"rating":5,"text":"Explained every step of the facial."},{"booking":"BB-0917","salon":"s1","staff":["s1c"],"rating":5,"text":"My skin felt great for days."}]};
 /** The date where the marketplace is. BB_TODAY pins it for tests and screenshots. */
 const realToday = () => process.env.BB_TODAY || new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Riyadh' }).format(new Date());
 let TODAY = realToday();
@@ -392,9 +461,10 @@ const SEED_DAY = '2027-01-24';
 const fromSeedDay = (date) => new Date(Date.parse(date) + Date.parse(TODAY) - Date.parse(SEED_DAY)).toISOString().slice(0, 10);
 /** Zones the marketplace can show its timestamps in. Appointment times are salon wall-clock and are never converted. */
 const TIME_ZONES = ['Asia/Riyadh', 'Asia/Dubai', 'Asia/Qatar', 'Asia/Kuwait', 'Asia/Bahrain', 'Asia/Muscat', 'Asia/Amman', 'Africa/Cairo', 'Europe/London', 'UTC'];
-const PUBLIC_SALON = ['id', 'name', 'area', 'distance', 'photo', 'rating', 'description', 'featured', 'openTime', 'closeTime', 'closedDays', 'slotStep', 'address', 'phone', 'email', 'policyText', 'confirmMode'];
+const PUBLIC_SALON = ['id', 'name', 'area', 'distance', 'photo', 'rating', 'description', 'featured', 'openTime', 'closeTime', 'closedDays', 'slotStep', 'address', 'phone', 'email', 'policyText', 'confirmMode', 'lat', 'lng', 'category', 'businessId', 'main'];
 const PUBLIC_SERVICE = ['id', 'salon', 'name', 'category', 'duration', 'price', 'photo', 'active', 'resource', 'description', 'variantOf', 'addonFor', 'needs', 'includes'];
-const PUBLIC_STAFF = ['id', 'salon', 'name', 'photo', 'skills', 'services', 'start', 'end', 'breakStart', 'breakEnd', 'active', 'daysOff', 'leave', 'blocks'];
+const PUBLIC_STAFF = ['id', 'salon', 'name', 'role', 'photo', 'skills', 'services', 'start', 'end', 'breakStart', 'breakEnd', 'active', 'daysOff', 'leave', 'blocks'];
+const ONBOARDING = { types: BUSINESS_TYPES, legal: LEGAL_TYPES, docs: DOC_TYPES, maxBytes: MAX_DOC_BYTES };
 const maskEmail = (e) => String(e).replace(/^(.).*(@.*)$/, '$1***$2');
 
 const HOLD_MS = 15 * 60 * 1000;
@@ -462,6 +532,9 @@ class Store {
       this.put('businesses', id, { id, name: s.name, createdAt: new Date().toISOString() });
       this.put('salons', s.__id, { ...this.strip(s), businessId: id }, s.__salon, s.__owner);
     }
+    for (const b of this.all('businesses')) {
+      if (!b.mainBranch) this.saveBusiness(b.id, { mainBranch: this.mainBranch(b, this.all('salons')) });
+    }
     for (const u of this.q("SELECT id,salon FROM users WHERE role='seller'").all()) {
       const salon = this.all('salons').find((s) => s.__id === u.salon);
       // A removed member keeps an inactive row, so the migration never hands access back.
@@ -494,6 +567,7 @@ class Store {
     SEED.waitlist.forEach((o) => put('waitlist', { ...o, date: fromSeedDay(o.date) }, o.service.split('-')[1] ?? null));
     SEED.notifs.forEach((n, i) => this.put('notifs', rid('N'), { role: n.role, text: n.text, read: false, user: 'u-customer' }, null, null, Date.now() + i));
     SEED.favorites.forEach((f) => this.q('INSERT OR IGNORE INTO favorites VALUES(?,?)').run('u-customer', f));
+    SEED.pastReviews.forEach((r) => this.put('reviews', r.booking, r, r.salon));
     this.setKv('settings', SEED.settings);
     return { password: pw, users: ['customer@beautybeauty.test', 'salon@beautybeauty.test', 'admin@beautybeauty.test'] };
   }
@@ -620,9 +694,14 @@ class Store {
   /** Every branch this account can work in, with the role it holds there. */
   branchesFor(userId) {
     const salons = this.all('salons').reverse(), names = new Map(this.all('businesses').map((b) => [b.id, b.name]));
-    return this.memberships(userId).flatMap((m) => salons
+    return this.memberships(userId).flatMap((m) => {
+      // The main branch comes first, so it is the one a seller lands in.
+      const main = this.mainBranch(this.business(m.businessId), salons);
+      return salons
       .filter((s) => s.businessId === m.businessId && (m.branches === 'all' || m.branches.includes(s.__id)))
-      .map((s) => ({ salon: s.__id, name: s.name, businessId: m.businessId, business: names.get(m.businessId) || '', role: m.role })));
+      .sort((x, y) => (y.__id === main) - (x.__id === main))
+      .map((s) => ({ salon: s.__id, name: s.name, businessId: m.businessId, business: names.get(m.businessId) || '', role: m.role }));
+    });
   }
   /**
    * The same person acting as a customer, in one branch, or as an admin. `want` is what they last picked;
@@ -650,14 +729,32 @@ class Store {
     const members = () => this.all('memberships').filter((m) => m.businessId === businessId && m.active);
     const branchIds = () => this.all('salons').filter((s) => s.businessId === businessId).map((s) => s.__id);
     if (action === 'branches') {
-      const name = clip(input.name, 80).trim(), area = clip(input.area, 60).trim();
-      if (!name || !area) throw new Error('Enter the branch name and area.');
-      if (this.all('salons').some((s) => s.businessId === businessId && s.name.toLowerCase() === name.toLowerCase())) throw new Error('This business already has a branch with that name.');
+      const business = this.business(businessId);
+      // Fix the main branch before a second one exists, so adding a branch never moves it.
+      if (!business.mainBranch) this.saveBusiness(businessId, { mainBranch: this.mainBranch(business, this.all('salons')) });
+      const name = clip(input.name, 80).trim() || business.name, area = clip(input.area, 60).trim();
+      if (!area) throw new Error('Enter the branch name and area.');
+      // A registered business enters the whole branch; the shorter form only names it.
+      const details = business.requiresDocs || input.address ? cleanBranch(input) : { area };
+      if (this.all('salons').some((s) => s.businessId === businessId && s.name.toLowerCase() === name.toLowerCase() && String(s.area).toLowerCase() === area.toLowerCase())) throw new Error('This business already has a branch with that name.');
       if (branchIds().length >= 20) throw new Error('A business can have up to 20 branches here.');
       const id = 's-' + rid('', 6).toLowerCase();
-      this.put('salons', id, { id, businessId, name, area, distance: '—', photo: 'salon', rating: 0, approved: false, verification: 'Submitted', listing: 'Unlisted', description: 'New branch — awaiting verification.' });
-      this.audit(user, 'Branch added', id, name);
+      this.put('salons', id, { id, businessId, name, ...details, distance: '—', photo: 'salon', rating: 0, approved: false, verification: business.requiresDocs ? 'Draft' : 'Submitted', listing: 'Unlisted', description: business.description || 'New branch — awaiting verification.' }, null);
+      this.audit(user, 'Branch added', id, area);
       return { salon: id };
+    }
+    if (action === 'branches/main') {
+      if (!branchIds().includes(input.salon)) throw new Error('That branch is not part of this business.');
+      this.saveBusiness(businessId, { mainBranch: input.salon });
+      this.audit(user, 'Main branch changed', input.salon);
+      return {};
+    }
+    if (action === 'profile') {
+      const next = cleanBusiness(input);
+      this.saveBusiness(businessId, next);
+      for (const s of this.all('salons').filter((s) => s.businessId === businessId)) this.put('salons', s.__id, { ...this.strip(s), name: next.name, description: next.description }, s.__salon, s.__owner);
+      this.audit(user, 'Business changed', businessId, next.name);
+      return {};
     }
     if (action === 'members') {
       const email = String(input.email || '').trim().toLowerCase(), name = clip(input.name, 80).trim();
@@ -691,6 +788,118 @@ class Store {
     }
     throw new Error('Unknown action.');
   }
+  // ---------- salon registration and verification ----------
+  business(id) { return this.all('businesses').find((b) => b.id === id) || { id, name: '' }; }
+  saveBusiness(id, patch) { this.put('businesses', id, { ...this.strip(this.business(id)), ...patch }); }
+  /** Each business has exactly one main branch: the one chosen, or else its first. */
+  mainBranch(business, salons) {
+    const mine = salons.filter((s) => s.businessId === business.id);
+    return (mine.find((s) => s.id === business.mainBranch) || mine.sort((a, b) => (a.id < b.id ? -1 : 1))[0])?.id;
+  }
+  withBusiness(salons) {
+    const businesses = new Map(this.all('businesses').map((b) => [b.id, b]));
+    const mains = new Map([...businesses.values()].map((b) => [b.id, this.mainBranch(b, salons)]));
+    return salons.map((s) => ({ ...s, category: businesses.get(s.businessId)?.category || s.category || 'Beauty salon', main: mains.get(s.businessId) === s.id }));
+  }
+  /** Sends a one-time code. No SMS provider is connected, so the demo hands the code back to show on screen. */
+  sendOtp(phone) {
+    if (!validPhone(phone)) throw new Error('Enter a valid phone number.');
+    const code = String(100000 + (randomBytes(4).readUInt16BE() * 13) % 900000);
+    this.setKv('otp:' + cleanPhone(phone), { hash: sha(code), expires: Date.now() + 5 * 60000, tries: 0 });
+    return { demoCode: code };
+  }
+  useOtp(phone, code) {
+    const key = 'otp:' + cleanPhone(phone), otp = this.getKv(key);
+    if (!otp || otp.expires < Date.now() || otp.tries >= 5) throw new Error('That code has expired. Send a new one.');
+    if (sha(String(code ?? '').trim()) !== otp.hash) { this.setKv(key, { ...otp, tries: otp.tries + 1 }); throw new Error('That code is not right.'); }
+    this.setKv(key, { ...otp, expires: 0 });
+  }
+  /**
+   * Account, business and main branch in one step. The salon starts as a Draft: documents are added and sent for
+   * review from the salon app, so an owner who stops halfway loses nothing. `user` is set when already signed in.
+   */
+  registerSalon(input = {}, user = null) {
+    const business = cleanBusiness(input.business), branch = cleanBranch(input.branch), phone = cleanPhone(input.phone);
+    if (user?.role === 'admin') throw new Error('Platform admin accounts cannot own a salon.');
+    const name = user ? user.name : clip(input.name, 80).trim(), email = user ? user.email : String(input.email || '').trim().toLowerCase();
+    if (!user) {
+      if (!name) throw new Error('Enter your full name.');
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || email.length > 120) throw new Error('Enter a valid email address.');
+      if (String(input.password || '').length < 8) throw new Error('Password must be at least 8 characters.');
+      if (this.userByEmail(email)) throw new Error('An account with this email already exists. Sign in first, then register your salon.');
+    }
+    this.useOtp(phone, input.otp);
+    const salonId = 's-' + rid('', 6).toLowerCase(), businessId = 'biz-' + salonId, userId = user?.id || rid('u-', 10);
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      if (!user) this.q('INSERT INTO users(id,email,name,role,pw,created) VALUES(?,?,?,?,?,?)').run(userId, email, name, 'customer', hashPassword(String(input.password)), new Date().toISOString());
+      this.q('UPDATE users SET name=?,email=?,phone=? WHERE id=?').run(name, email, phone, userId);
+      this.put('businesses', businessId, { id: businessId, ...business, mainBranch: salonId, requiresDocs: true, createdAt: new Date().toISOString() });
+      this.put('salons', salonId, { id: salonId, businessId, name: business.name, description: business.description, ...branch, distance: '—', photo: 'salon', rating: 0, approved: false, verification: 'Draft', listing: 'Unlisted' }, null);
+      this.addMember(businessId, userId, 'owner', 'all');
+      this.audit({ id: userId, name, role: 'seller', salon: salonId }, 'Salon registered', salonId, `${business.name}, ${branch.area}`);
+      this.db.exec('COMMIT');
+    } catch (e) { try { this.db.exec('ROLLBACK'); } catch {} throw e; }
+    return { salon: salonId, userId };
+  }
+  /** Documents that belong to one branch: its own, plus the ones shared by the whole business. */
+  documentsFor(salon) {
+    return this.all('documents').filter((d) => d.salonId === salon.id || (d.scope === 'business' && d.businessId === salon.businessId));
+  }
+  missingDocuments(salon) {
+    const business = this.business(salon.businessId);
+    if (!business.requiresDocs) return [];
+    const have = new Set(this.documentsFor(salon).filter((d) => d.status === 'Uploaded').map((d) => d.type));
+    return docTypesFor(business.legal).filter((t) => t.required && !have.has(t.id)).map((t) => t.id);
+  }
+  /** `bytes` is the decoded file. The static demo passes keep=false and stores only its name and size. */
+  addDocument(user, { type, name }, bytes, keep = true) {
+    if (user.role !== 'seller' || !MEMBER_ROLES[user.memberRole]?.includes('team')) throw new Error('Only a business owner can upload documents.');
+    const salon = this.all('salons').find((s) => s.id === user.salon);
+    const kind = docTypesFor(this.business(user.businessId).legal).find((t) => t.id === type);
+    if (!salon || !kind) throw new Error('Choose which document this is.');
+    const mime = checkDocument(bytes);
+    // The earlier version stays in the history, so what an admin reviewed is never overwritten.
+    for (const d of this.documentsFor(salon)) if (d.type === type && ['Uploaded', 'Rejected'].includes(d.status)) this.put('documents', d.id, { ...this.strip(d), status: 'Replaced' }, d.__salon);
+    if (this.documentsFor(salon).filter((d) => d.type === type).length >= 10) throw new Error('This document has been replaced too many times. Contact support.');
+    const id = 'DOC-' + rid('', 8);
+    this.put('documents', id, { id, salonId: salon.id, businessId: user.businessId, scope: kind.scope, type, name: clip(name, 120) || 'document', mime, size: bytes.length, status: 'Uploaded', at: new Date().toISOString(), stored: keep }, salon.id);
+    if (keep) this.put('files', id, { data: Buffer.from(bytes).toString('base64') }, salon.id);
+    this.audit(user, 'Document uploaded', salon.id, `${kind.label}: ${clip(name, 80)}`);
+    return { id };
+  }
+  removeDocument(user, { id }) {
+    if (user.role !== 'seller' || !MEMBER_ROLES[user.memberRole]?.includes('team')) throw new Error('Only a business owner can remove documents.');
+    const doc = this.all('documents').find((d) => d.id === id && d.businessId === user.businessId);
+    const salon = this.all('salons').find((s) => s.id === doc?.salonId);
+    if (!doc || doc.status !== 'Uploaded') throw new Error('That document cannot be removed.');
+    if (!['Draft', 'More info required', 'Rejected'].includes(salonStatus(salon).verification)) throw new Error('This document is already with the reviewer. Upload a newer one instead.');
+    this.put('documents', id, { ...this.strip(doc), status: 'Removed' }, doc.__salon);
+    return {};
+  }
+  rejectDocument(user, { id, reason }) {
+    if (user.role !== 'admin' || !ADMIN_ROLES[this.adminRole(user.id)]?.includes('salons')) throw new Error('Your admin role cannot review documents.');
+    const doc = this.all('documents').find((d) => d.id === id && d.status === 'Uploaded');
+    const why = clip(reason, 300).trim();
+    if (!doc) throw new Error('That document is not waiting for review.');
+    if (!why) throw new Error('Give a reason, so the owner knows what to upload instead.');
+    this.put('documents', id, { ...this.strip(doc), status: 'Rejected', reason: why }, doc.__salon);
+    const salon = this.all('salons').find((s) => s.id === doc.salonId), state = salonStatus(salon);
+    if (['Submitted', 'Under review'].includes(state.verification)) this.put('salons', salon.id, { ...this.strip(salon), verification: 'More info required', reason: why }, null);
+    const label = DOC_TYPES.find((t) => t.id === doc.type).label;
+    this.put('notifs', rid('N'), { role: 'seller', text: `Upload your ${label} again: ${why}`, read: false, salon: salon.id }, null, null, Date.now());
+    this.audit(user, 'Document rejected', salon.id, `${label}: ${why}`);
+    return {};
+  }
+  /** The file itself, for the reviewing admin or the business owner. Nobody else can reach it. */
+  documentFile(user, id) {
+    const doc = this.all('documents').find((d) => d.id === id);
+    const allowed = doc && (user.role === 'admin' ? ADMIN_ROLES[this.adminRole(user.id)]?.includes('salons') : user.role === 'seller' && doc.businessId === user.businessId && MEMBER_ROLES[user.memberRole]?.includes('team'));
+    const file = allowed && this.all('files').find((f) => f.__id === id);
+    if (!file) return null;
+    if (user.role === 'admin') this.audit(user, 'Document opened', doc.salonId, doc.name);
+    return { name: doc.name, mime: doc.mime, data: file.data };
+  }
   /** What the app needs to show the role switcher, and the team list for owners. */
   workspace(user) {
     if (user.role === 'admin') {
@@ -703,7 +912,8 @@ class Store {
       const u = this.userById(m.userId);
       return { userId: m.userId, name: u?.name || '', email: u?.email || '', role: m.role, branches: m.branches, me: m.userId === user.id };
     }) : [];
-    return { branches, caps, memberRole: user.memberRole || '', team };
+    const business = caps.includes('team') ? (({ __id, __owner, __salon, __at, ...b }) => b)(this.business(user.businessId)) : null;
+    return { branches, caps, memberRole: user.memberRole || '', team, business };
   }
   categories() { return this.getKv('categories', DEFAULT_CATEGORIES); }
   /** Append-only record of privileged actions. Nothing in the API can edit or delete it. */
@@ -816,12 +1026,12 @@ class Store {
     this.expireHolds();
     const role = user.role, me = user.id;
     const D = (c) => this.all(c);
-    const salons = D('salons').map((s) => ({ ...this.strip(s), ...salonStatus(s) })).reverse();
+    const salons = this.withBusiness(D('salons').map((s) => ({ ...this.strip(s), ...salonStatus(s) }))).reverse();
     const services = D('services').map((s) => this.strip(s)).reverse();
     // Why someone is away is for their own salon and the platform, not for customers or other salons.
     const bare = (list) => list?.map(({ reason, ...x }) => x);
     const staff = D('staff').map((s) => this.strip(s)).reverse()
-      .map((s) => (role === 'admin' || (role === 'seller' && s.salon === user.salon) ? s : { ...s, leave: bare(s.leave), blocks: bare(s.blocks) }));
+      .map((s) => (role === 'admin' || (role === 'seller' && s.salon === user.salon) ? s : { ...s, phone: undefined, leave: bare(s.leave), blocks: bare(s.blocks) }));
     const schedule = role === 'customer' ? null : this.scheduleBooks(), nowMin = this.nowMin();
     const policyNow = this.getKv('settings', SEED.settings);
     const bookingsAll = D('bookings');
@@ -848,7 +1058,10 @@ class Store {
       .map((i) => ({ ...this.strip(i), status: caseStatus(i.status), owner: i.__owner === me ? 'demo' : i.__owner }))
       .map((i) => { if (role !== 'customer' && !(role === 'seller' && i.owner === user.salon)) delete i.detail; if (role !== 'admin') delete i.notes; return i; });
     // Hidden reviews stay visible to their author and salon so they can appeal.
-    const reviews = D('reviews').filter((r) => role === 'admin' || !r.hidden || r.__owner === me || (role === 'seller' && r.__salon === user.salon)).map((r) => this.strip(r));
+    const visit = new Map(bookingsAll.map((b) => [b.id, b]));
+    // A review counts for whoever did the work on that visit.
+    const reviews = D('reviews').filter((r) => role === 'admin' || !r.hidden || r.__owner === me || (role === 'seller' && r.__salon === user.salon))
+      .map((r) => ({ ...this.strip(r), staff: r.staff || [...new Set((visit.get(r.booking)?.items || []).map((i) => i.staff))] }));
     const ledger = D('ledger').filter((l) => role === 'admin' || visBookingIds.has(l.booking)).map((l) => this.strip(l));
     const waitlist = D('waitlist').filter((w) => role === 'admin' || (role === 'seller' && w.__salon === user.salon)).map((w) => this.strip(w));
     const notifs = D('notifs').filter((n) => n.role === role && (role === 'admin' || (role === 'seller' ? n.salon === user.salon : n.user === me)))
@@ -866,6 +1079,10 @@ class Store {
     const can = (cap) => role !== 'seller' || MEMBER_ROLES[user.memberRole || 'owner'].includes(cap);
     return {
       workspace: this.workspace(user),
+      onboarding: ONBOARDING,
+      // Verification papers are for the business owner and the reviewing admin only.
+      documents: role === 'admin' || (role === 'seller' && MEMBER_ROLES[user.memberRole || 'owner'].includes('team'))
+        ? D('documents').filter((d) => role === 'admin' || d.businessId === user.businessId).map((d) => this.strip(d)) : [],
       // A salon learns that one of its bookings has an open complaint, never what the customer wrote.
       complaints: role === 'seller' ? D('issues').filter((i) => i.booking && i.__owner !== user.salon && !['Resolved', 'Closed'].includes(caseStatus(i.status)) && visBookingIds.has(i.booking)).map((i) => ({ id: i.id, booking: i.booking, status: caseStatus(i.status) })) : [],
       clients: role === 'seller' && can('clients') ? this.clients(user.salon, bookingsAll).map(({ note, noteHistory, ...c }) => c) : [],
@@ -888,7 +1105,7 @@ class Store {
     TODAY = realToday();
     this.expireHolds();
     const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefined).map((k) => [k, o[k]]));
-    const salons = this.all('salons').filter((s) => salonStatus(s).approved).reverse().map((s) => ({ ...pick(s, PUBLIC_SALON), approved: true }));
+    const salons = this.withBusiness(this.all('salons')).filter((s) => salonStatus(s).approved).reverse().map((s) => ({ ...pick(s, PUBLIC_SALON), approved: true }));
     const listed = new Set(salons.map((s) => s.id));
     const offered = (coll, keys) => this.all(coll).filter((x) => listed.has(x.salon) && x.active).reverse().map((x) => pick(x, keys));
     const span = (list, keys) => (list || []).map((x) => pick(x, keys)); // never why someone is away
@@ -899,7 +1116,7 @@ class Store {
       items: b.items.map((x) => ({ service: '', name: '', staff: x.staff, start: x.start, end: x.end, price: 0, resource: x.resource })),
     }));
     return {
-      salons, services: offered('services', PUBLIC_SERVICE), staff, bookings, categories: this.categories(),
+      salons, services: offered('services', PUBLIC_SERVICE), staff, bookings, categories: this.categories(), onboarding: ONBOARDING,
       settings: pick(this.getKv('settings', SEED.settings), ['cancelHours', 'deposit', 'bufferMin', 'maxDays', 'timeZone']),
       profile: { name: 'Guest', email: 'guest', phone: '', prefs: {} }, concierge: { enabled: false }, workspace: { branches: [] }, adminRole: '', seller: '',
       coupons: [], issues: [], reviews: [], ledger: [], waitlist: [], notifs: [], favorites: [], complaints: [], clients: [], refunds: [], payouts: [], priceHistory: [], accessLog: [], audit: [], balances: {}, evalRun: null, evalHistory: [],
@@ -1198,6 +1415,7 @@ class Store {
         if (old && old.salon !== s.salon) continue;
         if (!(minOK(s.start) && minOK(s.end) && s.start < s.end && minOK(s.breakStart) && minOK(s.breakEnd) && Array.isArray(s.skills) && typeof s.name === 'string' && s.name.trim())) { err('Invalid staff details.'); continue; }
         const n = { id: s.id, salon: s.salon, name: clip(s.name, 80), photo: clip(s.photo || old?.photo || 'portrait1', 20), skills: s.skills.filter((x) => this.categories().includes(x)), start: s.start, end: s.end, breakStart: s.breakStart, breakEnd: s.breakEnd, active: !!s.active };
+        for (const [k, max] of [['role', 40], ['phone', 30]]) { const v = clip(s[k] ?? old?.[k], max).trim(); if (v) n[k] = v; }
         // Individually assigned services, weekly days off, leave and blocked time. Left out means unchanged.
         const isDate = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d);
         const rows = (k) => (Array.isArray(s[k]) ? s[k].slice(0, 100) : old?.[k] || []);
@@ -1251,9 +1469,14 @@ class Store {
           Object.assign(next, { name: clip(s.name, 80).trim() || old.name, description: clip(s.description, 500) });
           for (const [k, max] of [['phone', 30], ['email', 120], ['address', 200], ['policyText', 1000]]) if (typeof s[k] === 'string') next[k] = clip(s[k], max).trim();
           if (['instant', 'request'].includes(s.confirmMode)) next.confirmMode = s.confirmMode;
+          if (typeof s.area === 'string' && s.area.trim()) next.area = clip(s.area, 60).trim();
+          if (isNum(s.lat) && isNum(s.lng) && Math.abs(s.lat) <= 90 && Math.abs(s.lng) <= 180) Object.assign(next, { lat: s.lat, lng: s.lng });
           if (minOK(s.openTime) && minOK(s.closeTime) && s.openTime < s.closeTime) Object.assign(next, { openTime: s.openTime, closeTime: s.closeTime });
           if ([15, 30, 60].includes(s.slotStep)) next.slotStep = s.slotStep;
-          if (s.verification === 'Submitted' && ['Draft', 'More info required', 'Rejected'].includes(before.verification)) { next.verification = 'Submitted'; this.audit(user, 'Submitted for verification', old.id); }
+          if (s.verification === 'Submitted' && ['Draft', 'More info required', 'Rejected'].includes(before.verification)) {
+            if (this.missingDocuments(old).length) err('Upload the required documents before sending your salon for review.');
+            else { next.verification = 'Submitted'; this.audit(user, 'Submitted for verification', old.id); }
+          }
           if (Array.isArray(s.closedDays)) next.closedDays = [...new Set(s.closedDays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].slice(0, 6);
         }
         else continue;
@@ -1570,7 +1793,7 @@ function commit(store) {
 }
 
 /** The demo account behind ?as=, acting in whichever app and branch was last picked. */
-function acting(store, as) { return store.actingUser(store.userById(ROLE_USER[as] || ROLE_USER.customer), store.getKv('ctx:demo:' + as)); }
+function acting(store, as) { return store.actingUser(store.userById((as === 'seller' && store.getKv('demoOwner')) || ROLE_USER[as] || ROLE_USER.customer), store.getKv('ctx:demo:' + as)); }
 
 // ---------- live sync between frames (stands in for server-sent events) ----------
 const listeners = new Set();
@@ -1611,6 +1834,24 @@ function handle(url, init) {
       commit(store); broadcast(tab);
     }
     if (method === 'POST' && path === '/api/context') out = store.setContext(user.id, 'demo:' + as, body()) ? reply(200, { ok: true }) : reply(403, { error: 'You do not have that role.' });
+    if (method === 'POST' && path === '/api/otp') { try { out = reply(200, { ok: true, ...store.sendOtp(body().phone) }); } catch (e) { out = reply(400, { error: e.message }); } }
+    if (method === 'POST' && path === '/api/register-salon') {
+      // There is no sign-in here: whoever is registering owns the salon, and the demo's salon app becomes theirs.
+      try {
+        const made = store.registerSalon(body(), user.role === 'admin' ? null : user);
+        store.setKv('demoOwner', made.userId);
+        store.setContext(made.userId, 'demo:seller', { role: 'seller', salon: made.salon });
+        commit(store); broadcast('');
+        out = reply(200, { ok: true, salon: made.salon });
+      } catch (e) { out = reply(400, { error: e.message }); }
+    }
+    if (method === 'POST' && (path.startsWith('/api/documents') || path === '/api/admin/documents/reject')) {
+      try {
+        const input = body(), bytes = Uint8Array.from(atob(String(input.data || '')), (c) => c.charCodeAt(0));
+        const r = path === '/api/documents' ? store.addDocument(user, input, bytes, false) : path === '/api/documents/remove' ? store.removeDocument(user, input) : store.rejectDocument(user, input);
+        out = reply(200, { ok: true, ...r }); commit(store); broadcast('');
+      } catch (e) { out = reply(400, { error: e.message }); }
+    }
     if (method === 'POST' && path.startsWith('/api/business/')) {
       try { out = reply(200, { ok: true, ...store.businessAction(user, path.slice('/api/business/'.length), body()) }); commit(store); broadcast(''); } catch (e) { out = reply(400, { error: e.message }); }
     }

@@ -23,9 +23,10 @@ if (creds) {
 
 const IMG_DIR = new URL('./public/img/', import.meta.url);
 const IMG_MANIFEST = JSON.parse(readFileSync(new URL('manifest.json', IMG_DIR), 'utf8'));
+const ONBOARDING_JS = readFileSync(new URL('./public/salon.js', import.meta.url), 'utf8');
 const CSS_LINKS = ['tokens', 'components'].map((n) => `<link rel="stylesheet" href="/css/${n}.css">`).join('');
 const APP_HTML = readFileSync(new URL('./public/app.html', import.meta.url), 'utf8').replace('/*IMG_MANIFEST*/{}', JSON.stringify(IMG_MANIFEST))
-  .replace('/*BB_RULES*/', () => browserRules(readFileSync(new URL('./lib/booking.js', import.meta.url), 'utf8'))).replace('</head>', CSS_LINKS + '</head>');
+  .replace('/*BB_RULES*/', () => browserRules(readFileSync(new URL('./lib/booking.js', import.meta.url), 'utf8'))).replace('</head>', () => `<script>${ONBOARDING_JS}</script>` + CSS_LINKS + '</head>');
 // Release scores are computed here, not taken from the admin's browser.
 store.scorer = (variant, user) => {
   const page = loadPage(APP_HTML.replace('</head>', () => bootScript(user, store.stateFor(user)) + '</head>'));
@@ -142,6 +143,20 @@ export const server = createServer(async (req, res) => {
       return send(res, 200, { ok: true }, 'application/json', { 'Set-Cookie': setCookie(cname(url), '', 0) });
     }
 
+    // Salon registration: a visitor creates the account with it, a signed-in person adds a business to theirs.
+    if (req.method === 'POST' && (url.pathname === '/api/otp' || url.pathname === '/api/register-salon')) {
+      if (limited(ip)) return send(res, 429, { error: 'Too many attempts. Try again in a minute.' });
+      const input = await body(req, 20_000);
+      try {
+        if (url.pathname === '/api/otp') return send(res, 200, { ok: true, ...store.sendOtp(input.phone) });
+        const made = store.registerSalon(input, user);
+        const token = user ? cookie(req, cname(url)) : store.newSession(made.userId);
+        store.setContext(made.userId, sha(token), { role: 'seller', salon: made.salon });
+        broadcast('');
+        return send(res, 200, { ok: true, salon: made.salon }, 'application/json', user ? {} : { 'Set-Cookie': setCookie(cname(url), token, 30 * 86400) });
+      } catch (e) { if (e.status) throw e; return send(res, 400, { error: e.message }); }
+    }
+
     // Open times are public. A visitor holds no booking, so none can be left out of the search.
     if (!user && req.method === 'GET' && url.pathname === '/api/slots') return send(res, 200, store.slots(VISITOR_SEARCH, { ...Object.fromEntries(url.searchParams), ignore: null }));
     if (!user) return send(res, 401, { error: 'Sign in required.' });
@@ -200,6 +215,26 @@ export const server = createServer(async (req, res) => {
       const r = await body(req, 1_000);
       const record = store.openRecord(user, r.kind, r.id);
       return record ? send(res, 200, { ok: true, record }) : send(res, 403, { error: 'Not allowed.' });
+    }
+    const docFile = url.pathname.match(/^\/api\/documents\/(DOC-[A-F0-9]+)$/);
+    if (req.method === 'GET' && docFile) {
+      const f = store.documentFile(user, docFile[1]);
+      if (!f) return send(res, 404, { error: 'Not found.' });
+      // Always a download, never shown as a page on this origin.
+      return send(res, 200, Buffer.from(f.data, 'base64'), f.mime, { 'Content-Disposition': `attachment; filename="${f.name.replace(/[^\w. -]/g, '_')}"` });
+    }
+    if (req.method === 'POST' && (url.pathname.startsWith('/api/documents') || url.pathname === '/api/admin/documents/reject')) {
+      // 10 MB of file is about 14 MB once encoded.
+      const input = await body(req, 15_000_000);
+      try {
+        let r;
+        if (url.pathname === '/api/documents') r = store.addDocument(user, input, Buffer.from(String(input.data || ''), 'base64'));
+        else if (url.pathname === '/api/documents/remove') r = store.removeDocument(user, input);
+        else if (url.pathname === '/api/admin/documents/reject') r = store.rejectDocument(user, input);
+        else return send(res, 404, { error: 'Not found.' });
+        broadcast('');
+        return send(res, 200, { ok: true, ...r });
+      } catch (e) { if (e.status) throw e; return send(res, 400, { error: e.message }); }
     }
     if (req.method === 'GET' && url.pathname === '/api/events') {
       if (clients.size >= 200) return send(res, 503, { error: 'Too many live connections.' });

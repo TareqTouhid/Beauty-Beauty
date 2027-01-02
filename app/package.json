@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "node server.js",
-    "test": "node --test test/api.test.mjs test/pages.test.mjs test/eval.test.mjs test/customer.test.mjs test/live-ai.test.mjs",
+    "test": "node --test test/api.test.mjs test/pages.test.mjs test/eval.test.mjs test/customer.test.mjs test/live-ai.test.mjs test/onboarding.test.mjs",
     "seed": "node ../db/seed.mjs",
     "images": "node scripts/build-images.mjs",
     "lint:tokens": "node scripts/check-tokens.mjs",

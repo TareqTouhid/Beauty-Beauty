@@ -598,7 +598,7 @@ test('an owner adds a branch and switches to it; other branches stay separate', 
   assert.equal(S.seller, branch);
   assert.equal(S.bookings.length, 0);
   assert.equal(S.salons.find((s) => s.id === branch).verification, 'Submitted');
-  assert.equal(S.workspace.branches.length, 2);
+  assert.equal(S.workspace.branches.length, 3); // two seeded branches plus this one
   assert.equal((await post(owner, '/api/context', { role: 'seller', salon: 's2' })).status, 403, 'not their branch');
   await post(owner, '/api/context', { role: 'seller', salon: 's1' });
   S = await owner.get();
