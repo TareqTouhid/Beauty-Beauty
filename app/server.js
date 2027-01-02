@@ -23,7 +23,7 @@ if (creds) {
 
 const IMG_DIR = new URL('./public/img/', import.meta.url);
 const IMG_MANIFEST = JSON.parse(readFileSync(new URL('manifest.json', IMG_DIR), 'utf8'));
-const ONBOARDING_JS = readFileSync(new URL('./public/salon.js', import.meta.url), 'utf8');
+const ONBOARDING_JS = ['salon', 'home'].map((n) => readFileSync(new URL(`./public/${n}.js`, import.meta.url), 'utf8')).join('\n');
 const CSS_LINKS = ['tokens', 'components'].map((n) => `<link rel="stylesheet" href="/css/${n}.css">`).join('');
 const APP_HTML = readFileSync(new URL('./public/app.html', import.meta.url), 'utf8').replace('/*IMG_MANIFEST*/{}', JSON.stringify(IMG_MANIFEST))
   .replace('/*BB_RULES*/', () => browserRules(readFileSync(new URL('./lib/booking.js', import.meta.url), 'utf8'))).replace('</head>', () => `<script>${ONBOARDING_JS}</script>` + CSS_LINKS + '</head>');
@@ -37,7 +37,7 @@ const LOGIN_HTML = readFileSync(new URL('./public/login.html', import.meta.url),
 
 const HEADERS = {
   'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'SAMEORIGIN',
-  'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'",
+  'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; font-src 'self' data:; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'",
 };
 const send = (res, code, body, type = 'application/json', extra = {}) => {
   res.writeHead(code, { 'Content-Type': type + (type.startsWith('text') || type === 'application/json' ? '; charset=utf-8' : ''), 'Cache-Control': 'no-store', ...HEADERS, ...extra });
@@ -89,6 +89,11 @@ export const server = createServer(async (req, res) => {
       const f = fileURLToPath(new URL('./public/css/' + css[1], import.meta.url));
       if (!existsSync(f)) return send(res, 404, { error: 'Not found' });
       return send(res, 200, readFileSync(f), 'text/css', { 'Cache-Control': 'no-cache' });
+    }
+    // The street map library, loaded only when somebody opens the map.
+    const vendor = url.pathname.match(/^\/vendor\/(leaflet\.(js|css))$/);
+    if (req.method === 'GET' && vendor) {
+      return send(res, 200, readFileSync(new URL('./public/vendor/' + vendor[1], import.meta.url)), vendor[2] === 'js' ? 'text/javascript' : 'text/css', { 'Cache-Control': 'public, max-age=86400' });
     }
     const font = url.pathname.match(/^\/fonts\/([A-Za-z0-9._-]+\.(woff2|ttf))$/);
     if (req.method === 'GET' && font) {
