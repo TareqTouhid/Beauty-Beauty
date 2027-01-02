@@ -446,7 +446,7 @@ body.benchmark-mobile{margin:0;min-width:0}body.benchmark-mobile #app{width:100%
 // Loaded into app.html by the server and the Pages build; uses the app's helpers (S, esc, button, field ...) at call time.
 const WEEK = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const REG_KEY = 'bb-salon-registration';
-let reg = null, salonTab = 'location', slide = 0, staffId = null;
+let reg = null, salonTab = 'location', slide = 0, staffId = null, staffTab = 'services';
 const uploads = {};
 
 const toClock = (m) => (m === undefined ? '' : `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`);
@@ -757,7 +757,15 @@ function setupChecklist() {
 }
 
 // ---------- one page per team member ----------
-function openStaff(id) { staffId = id; go('staffmember'); }
+function openStaff(id) { staffId = id; staffTab = 'services'; go('staffmember'); }
+function setStaffTab(t) { staffTab = t; render(); }
+const staffServiceList = (a) => `<div class="card">${staffServices(a).map((x) => `<div class="staff-row"><b>${esc(x.name)}</b><small>${x.duration} min · ${money(x.price)}</small></div>`).join('') || '<small class="muted">No services assigned.</small>'}</div>`;
+/** One row per weekday: when the shift starts and ends, or that it is a day off. */
+function staffHours(a) {
+  const rows = WEEK.map((d, i) => `<tr><th scope="row">${d}</th>${a.daysOff?.includes(i) ? '<td colspan="2" class="muted">Day off</td>' : `<td>${fmt(a.start)}</td><td>${fmt(a.end)}</td>`}</tr>`).join('');
+  const away = (a.leave || []).filter((l) => l.to >= DAY).map((l) => `<small>Away ${pretty(l.from)} – ${pretty(l.to)}</small>`).join('');
+  return `<div class="card stack"><table class="shift-table"><thead><tr><th scope="col">Day</th><th scope="col">Starts</th><th scope="col">Ends</th></tr></thead><tbody>${rows}</tbody></table><small class="muted">Break ${fmt(a.breakStart)} – ${fmt(a.breakEnd)} on working days</small>${away}</div>`;
+}
 function staffPage() {
   const a = staff(staffId);
   if (!a) { return '<div class="empty">That team member is no longer listed.</div>'; }
@@ -765,14 +773,18 @@ function staffPage() {
   const visits = own ? S.bookings.filter((b) => b.salon === a.salon && b.items.some((i) => i.staff === a.id) && b.status !== 'Cancelled') : [];
   const upcoming = visits.filter((b) => b.date >= DAY && !['Completed', 'No-show'].includes(b.status)).sort((x, y) => (x.date + String(x.start).padStart(4, '0')).localeCompare(y.date + String(y.start).padStart(4, '0')));
   const past = visits.filter((b) => b.status === 'Completed');
-  const days = WEEK.filter((_, i) => !a.daysOff?.includes(i)).map((d) => d.slice(0, 3)).join(', ');
+  const tabs = [['services', 'Services'], ['hours', 'Hours'], ['reviews', 'Reviews'], ...(own ? [['visits', 'Appointments']] : [])];
+  if (!tabs.some(([id]) => id === staffTab)) staffTab = 'services';
+  const panel = {
+    services: () => staffServiceList(a),
+    hours: () => staffHours(a),
+    reviews: () => `<div class="card stack">${ME.guest ? button('Sign in to read reviews', 'signIn()', 'btn alt') : reviewList(reviews.slice(0, 10), 'No reviews yet.')}</div>`,
+    visits: () => `<section class="grid cols2">${metric('Completed visits', past.length, 'From appointment records')}${metric('Upcoming', upcoming.length, 'Booked with this person')}</section>`
+      + `<div class="card stack section"><h3>Next appointments</h3>${upcoming.slice(0, 6).map((b) => `<div class="service"><div class="grow"><b>${esc(b.customer)}</b><small style="display:block">${pretty(b.date)}, ${fmt(b.start)} · ${b.items.map((i) => esc(i.name)).join(' + ')}</small></div>${button('Open', `bookingDetail('${b.id}')`, 'btn alt small')}</div>`).join('') || '<small class="muted">Nothing booked.</small>'}</div>`,
+  }[staffTab]();
   return `${button(icon('back') + (own ? ' Team' : ' Salon'), own ? "go('team')" : "go('salon')", 'backbtn')}`
     + `<section class="card stack person-head">${img(a.photo, 'avatar huge', a.name)}<h1>${esc(a.name)}</h1><p class="muted">${esc(a.role || a.skills.join(' · '))} · ${esc(salon(a.salon)?.area || '')}</p><b>${reviews.length ? `★ ${average(reviews)} from ${reviews.length} review${reviews.length > 1 ? 's' : ''}` : ME.guest ? 'Sign in to see ratings' : 'No ratings yet'}</b>${own && a.phone ? `<a href="tel:${esc(a.phone)}">${esc(a.phone)}</a>` : ''}${own && allowed('catalogue') ? button('Edit details, services and schedule', `staffModal('${a.id}')`, 'btn alt') : ''}</section>`
-    + (own ? `<section class="section grid cols3">${metric('Completed visits', past.length, 'From appointment records')}${metric('Upcoming', upcoming.length, 'Booked with this person')}${metric('Reviews', reviews.length, 'From completed visits')}</section>` : '')
-    + `<section class="section grid cols2"><div class="card stack"><h3>Services</h3>${staffServices(a).map((x) => `<div class="row between"><span>${esc(x.name)}</span><small>${x.duration} min · ${money(x.price)}</small></div>`).join('') || '<small class="muted">No services assigned.</small>'}</div>`
-    + `<div class="card stack"><h3>Working hours</h3><p>${days || 'No working days'}<br>${fmt(a.start)} – ${fmt(a.end)}</p><small>Break ${fmt(a.breakStart)} – ${fmt(a.breakEnd)}</small>${(a.leave || []).filter((l) => l.to >= DAY).map((l) => `<small>Away ${pretty(l.from)} – ${pretty(l.to)}</small>`).join('')}</div></section>`
-    + (own ? `<section class="section card stack"><h3>Next appointments</h3>${upcoming.slice(0, 6).map((b) => `<div class="service"><div class="grow"><b>${esc(b.customer)}</b><small style="display:block">${pretty(b.date)}, ${fmt(b.start)} · ${b.items.map((i) => esc(i.name)).join(' + ')}</small></div>${button('Open', `bookingDetail('${b.id}')`, 'btn alt small')}</div>`).join('') || '<small class="muted">Nothing booked.</small>'}</section>` : '')
-    + `<section class="section card stack"><h3>What people say</h3>${ME.guest ? button('Sign in to read reviews', 'signIn()', 'btn alt') : reviewList(reviews.slice(0, 10), 'No reviews yet.')}</section>`;
+    + `<section class="section"><div class="tabs" role="tablist">${tabs.map(([id, t]) => `<button type="button" role="tab" aria-selected="${staffTab === id}" onclick="setStaffTab('${id}')">${t}</button>`).join('')}</div><div role="tabpanel">${panel}</div></section>`;
 }
 
 // A link such as /?register opens the form, and a new salon lands on its documents.
