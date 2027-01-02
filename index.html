@@ -2,72 +2,13 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Beauty Beauty — three-view simulator &amp; AI Evaluation Lab</title>
 <meta name="description" content="Interactive case study: a beauty marketplace with Customer, Salon and Admin apps running side by side on simulated data, plus a 318-case AI Evaluation Lab with release gates.">
-<link rel="canonical" href="https://tareqtouhid.github.io/Beauty-Beauty/">
+<link rel="canonical" href="https://tareqtouhid.github.io/Beauty-Beauty/simulator.html">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2335006f'/%3E%3Ctext x='16' y='22' font-family='Arial' font-size='17' font-weight='700' fill='%23fff' text-anchor='middle'%3Eb%3Ctspan fill='%23f000d8'%3E%C2%B7%3C/tspan%3Eb%3C/text%3E%3C/svg%3E">
 <meta name="theme-color" content="#35006f">
 <meta property="og:type" content="website"><meta property="og:site_name" content="Beauty Beauty"><meta property="og:url" content="https://tareqtouhid.github.io/Beauty-Beauty/">
 <meta property="og:title" content="Beauty Beauty: three-view simulator and AI Evaluation Lab"><meta property="og:description" content="A beauty marketplace case study: customer, salon and admin apps in sync on simulated data, plus a rules-based AI Evaluation Lab.">
 <meta property="og:image" content="https://tareqtouhid.github.io/Beauty-Beauty/img/og.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="The Beauty Beauty customer app, salon app and admin console side by side">
 <meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="Beauty Beauty: three-view simulator and AI Evaluation Lab"><meta name="twitter:description" content="A beauty marketplace case study: customer, salon and admin apps in sync on simulated data, plus a rules-based AI Evaluation Lab."><meta name="twitter:image" content="https://tareqtouhid.github.io/Beauty-Beauty/img/og.png">
-<style>
-@font-face{font-family:Manrope;src:url(fonts/Manrope-VariableFont_wght.ttf) format('truetype');font-weight:200 800;font-display:swap}
-:root{--purple:#35006f;--magenta:#f000d8;--ink:#140129;--line:#e3dcee;--muted:#625e69}
-*{box-sizing:border-box}
-body{margin:0;min-height:100dvh;font-family:Manrope,system-ui,Arial,sans-serif;color:var(--ink);background:#f7f4fa}
-header{padding:56px 24px 24px;max-width:980px;margin:0 auto}
-h1{margin:0;font-size:clamp(34px,6vw,56px);font-weight:500;letter-spacing:-.06em;color:var(--purple);line-height:1}
-h1 span{color:var(--magenta)}
-.lead{max-width:640px;margin:16px 0 0;font-size:17px;line-height:1.55;color:#3b2f4d}
-main{max-width:980px;margin:0 auto;padding:8px 24px 56px;display:grid;gap:18px}
-.hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:24px;overflow:hidden;text-decoration:none;color:#fff;background:linear-gradient(120deg,#1d0a33,#35006f);border-radius:24px;padding:40px 40px 0;box-shadow:0 12px 32px #14012926;transition:box-shadow .15s ease}
-.hero .copy{align-self:center;padding-bottom:40px}
-.hero b{display:block;font-size:24px;font-weight:600;letter-spacing:-.02em}.hero span{display:block;margin-top:8px;opacity:.85;line-height:1.55;max-width:520px}
-.hero i{display:inline-block;margin-top:20px;font-style:normal;font-weight:600;background:var(--magenta);color:white;border-radius:12px;padding:10px 16px}
-.shots{position:relative;align-self:end;display:flex;gap:16px;justify-content:flex-end;margin-bottom:-1px}
-.shots img{display:block;width:min(46%,210px);height:auto;border-radius:28px 28px 0 0;border:5px solid #1d0a33;border-bottom:0;box-shadow:0 0 0 1px #ffffff1f}
-.shots img+img{margin-top:32px}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
-.card{display:block;text-decoration:none;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:18px;padding:18px;transition:border-color .15s ease}
-.card:hover{border-color:#c4b4d9}.hero:hover{box-shadow:0 16px 40px #14012933}.card:focus-visible,.hero:focus-visible{outline:3px solid var(--magenta);outline-offset:2px}
-.card b{display:block;font-size:15px;font-weight:600}.card span{display:block;margin-top:4px;font-size:13px;color:var(--muted);line-height:1.45}
-h2{margin:12px 0 0;font-size:15px;font-weight:600;letter-spacing:0;color:var(--purple)}
-@media(max-width:760px){.hero{grid-template-columns:1fr;padding:28px 24px 0}.hero .copy{padding-bottom:0}.shots{justify-content:center;margin-top:24px}.shots img{width:44%}.shots img+img{margin-top:24px}}
-.note b{font-weight:600}.note{background:#fff;border:1px solid var(--line);border-radius:18px;padding:18px;font-size:13.5px;line-height:1.6;color:#3b2f4d}
-.note ul{margin:8px 0 0;padding-left:18px}
-footer{max-width:980px;margin:0 auto;padding:0 24px 40px;font-size:12px;color:var(--muted)}
-</style></head><body>
-<header>
-  <h1>beauty<span>·</span>beauty</h1>
-  <p class="lead">A beauty marketplace and salon operating system, shown as one connected product: a customer books, the salon runs the day, the admin sees the money and the risk. Everything below runs in your browser on simulated data.</p>
-</header>
-<main>
-  <a class="hero" href="simulator.html">
-    <div class="copy"><b>Three-view simulator</b>
-    <span>Customer, Salon and Admin side by side, live-synced. Run scenarios: happy path, declined payment with retry or cancel, two customers racing for one slot, salon delay, cancellation and no-show.</span>
-    <i>Open the simulator</i></div>
-    <div class="shots" aria-hidden="true"><img src="img/hero-customer.webp" alt="" width="390" height="700" loading="eager"><img src="img/hero-salon.webp" alt="" width="390" height="700" loading="eager"></div>
-  </a>
-  <h2>Open one app full screen</h2>
-  <div class="grid">
-    <a class="card" href="app.html?as=visitor"><b>Browse as a visitor</b><span>Salons, services and open times without an account. Booking asks you to sign in.</span></a>
-    <a class="card" href="app.html?as=customer"><b>Customer app</b><span>Discover salons, book with simulated payment, retry, reschedule, review.</span></a>
-    <a class="card" href="app.html?as=seller"><b>Salon app</b><span>Calendar, check-in with code, delays, no-shows, team and services.</span></a>
-    <a class="card" href="admin.html?as=admin"><b>Admin console</b><span>Ledger, verification, issues, and the AI Evaluation Lab (under “AI Evaluation Lab” in the menu).</span></a>
-  </div>
-  <h2>AI Evaluation Lab</h2>
-  <div class="grid">
-    <a class="card" href="admin.html?as=admin"><b>Run the lab (Admin → AI Evaluation Lab)</b><span>318 cases in 11 categories, deterministic graders and release gates. Compare the “grounded” and “weak” variants to see a blocked release.</span></a>
-    <a class="card" href="ai-eval-lab-review.html"><b>Manual review table</b><span>Every case, expected outcome and result in one filterable page.</span></a>
-  </div>
-  <div class="note"><b>What is real and what is simulated</b>
-    <ul>
-      <li>This demo is built from the same code as the server version: the booking rules and role checks run in your browser.</li>
-      <li>Not included here: sign-in, a real server and database, email or text messages, photo uploads and business branches.</li>
-      <li>Payments are simulated: success or decline only. No real money, no card details, no accounts, no passwords.</li>
-      <li>Data lives in your browser (localStorage) and is shared between the three screens. Nothing is sent to a server. “Reset demo data” in the simulator starts over.</li>
-      <li>The AI concierge and graders are deterministic demo logic, not a live language model.</li>
-    </ul>
-  </div>
-</main>
-<footer>Design case study · SAR · all data is fictional. <span class="build">Demo build c944343</span></footer>
-</body></html>
+<script>location.replace('simulator.html'+location.search+location.hash)</script>
+<noscript><meta http-equiv="refresh" content="0;url=simulator.html"></noscript>
+</head><body><p><a href="simulator.html">Open the simulator</a></p></body></html>
