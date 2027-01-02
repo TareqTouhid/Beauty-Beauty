@@ -152,7 +152,7 @@ function documentsPage() {
       + (d?.status === 'Uploaded' && editableState(s) ? button('Remove', `dropDocument('${d.id}')`, 'textbtn') : '') + '</div>';
   }).join('');
   const missing = missingDocs(s);
-  return `${button(icon('back') + ' Settings', "go('profile')", 'backbtn')}<div class="hero-mini"><h1>Verify your business.</h1><small>${esc(s.area)} branch · ${esc(s.verification)}</small></div>`
+  return `${topBar(button(icon('back') + ' Settings', "go('profile')", 'backbtn'))}<div class="hero-mini"><h1>Verify your business.</h1><small>${esc(s.area)} branch · ${esc(s.verification)}</small></div>`
     + `<p class="section muted">PDF, JPG or PNG, up to 10 MB each. Only you and the Beauty Beauty reviewer can see these files.${window.__BB_APP ? ' This online demo keeps only the file name and size, so use a sample file.' : ''}</p>`
     + (s.verification === 'More info required' && s.reason ? `<p class="form-error">${esc(s.reason)}</p>` : '')
     + `<section class="section stack form-narrow">${rows}</section>`
@@ -246,9 +246,8 @@ async function shareProfile(kind, id, title) {
 }
 /** The row under the header: back on the left and, for a profile that can be shared, the share icon on the right. */
 function topBar(back, share) {
-  if (!share) return back;
-  const [kind, id, title] = share;
-  return `<div class="row between">${back}<button type="button" class="backbtn" aria-label="Share ${esc(title)}" data-title="${esc(title)}" onclick="shareProfile('${kind}','${id}',this.dataset.title)">${icon('share')}</button></div>`;
+  const [kind, id, title] = share || [];
+  return `<div class="pagebar">${back}${share ? `<button type="button" class="backbtn" aria-label="Share ${esc(title)}" data-title="${esc(title)}" onclick="shareProfile('${kind}','${id}',this.dataset.title)">${icon('share')}</button>` : ''}</div>`;
 }
 function salonHead(s) {
   const branches = siblings(s).filter((x) => role !== 'customer' || x.approved);

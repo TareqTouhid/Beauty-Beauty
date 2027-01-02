@@ -306,6 +306,10 @@ html body.benchmark-mobile .shell:not(:has(>.hero-mini)) > .section:first-child 
 .shift-table th, .shift-table td { background: none; text-align: start; padding: var(--bb-s-2) 0; border-bottom: 1px solid var(--bb-border-subtle); }
 .shift-table thead th { color: var(--bb-text-secondary); font: var(--bb-t-caption); }
 .shift-table tbody th { color: var(--bb-text-primary); font: var(--bb-t-label); }
+/* Back and share on salon and team pages: plain on the header, no fill or border, in a 44px row. */
+.pagebar { display: flex; justify-content: space-between; align-items: center; height: 44px; margin-bottom: var(--bb-s-2); }
+body .pagebar .backbtn, .benchmark-mobile #app .pagebar .backbtn { align-self: center; height: 44px; min-height: 44px; min-width: 44px; padding: 0; background: none; border: 0; backdrop-filter: none; color: var(--bb-neutral-0); }
+body .pagebar .backbtn + .backbtn, .benchmark-mobile #app .pagebar .backbtn + .backbtn { justify-content: flex-end; }
 .setup { margin-bottom: var(--bb-s-4); }
 .setup-step { display: flex; align-items: center; gap: var(--bb-s-3); min-height: 44px; text-align: start; border-top: 1px solid var(--bb-border-subtle); }
 .setup-step.done .grow { color: var(--bb-text-secondary); }
