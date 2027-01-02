@@ -671,11 +671,15 @@ export class Store {
       id: 'busy-' + i, salon: b.salon, owner: 'other', customer: '', date: b.date, start: b.start, end: b.end, status: 'Confirmed', delay: b.delay || 0, total: 0, payment: '', code: '',
       items: b.items.map((x) => ({ service: '', name: '', staff: x.staff, start: x.start, end: x.end, price: 0, resource: x.resource })),
     }));
+    // Reviews are public: the rating, the words and who did the work, never who wrote them or which visit it was.
+    const visit = new Map(this.all('bookings').map((b) => [b.id, b]));
+    const reviews = this.all('reviews').filter((r) => listed.has(r.salon) && !r.hidden)
+      .map((r) => ({ salon: r.salon, rating: r.rating, text: r.text, staff: r.staff || [...new Set((visit.get(r.booking)?.items || []).map((i) => i.staff))] }));
     return {
       salons, services: offered('services', PUBLIC_SERVICE), staff, bookings, categories: this.categories(), onboarding: ONBOARDING,
       settings: pick(this.getKv('settings', SEED.settings), ['cancelHours', 'deposit', 'bufferMin', 'maxDays', 'timeZone']),
       profile: { name: 'Guest', email: 'guest', phone: '', prefs: {} }, concierge: { enabled: false }, workspace: { branches: [] }, adminRole: '', seller: '',
-      coupons: [], issues: [], reviews: [], ledger: [], waitlist: [], notifs: [], favorites: [], complaints: [], clients: [], refunds: [], payouts: [], priceHistory: [], accessLog: [], audit: [], balances: {}, evalRun: null, evalHistory: [],
+      coupons: [], issues: [], reviews, ledger: [], waitlist: [], notifs: [], favorites: [], complaints: [], clients: [], refunds: [], payouts: [], priceHistory: [], accessLog: [], audit: [], balances: {}, evalRun: null, evalHistory: [],
     };
   }
 

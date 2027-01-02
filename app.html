@@ -672,11 +672,27 @@ const average = (list) => (list.length ? (list.reduce((n, r) => n + r.rating, 0)
 const stars = (n) => '★'.repeat(n) + '☆'.repeat(5 - n);
 const staffServices = (a) => S.services.filter((x) => x.salon === a.salon && x.active && (a.services?.length ? a.services.includes(x.id) : a.skills.includes(x.category)));
 
+/** "★ 4.8 · 5 reviews", so a rating is never shown without how many people gave it. */
+function ratingLabel(list) { return list.length ? `★ ${average(list)} · ${list.length} review${list.length > 1 ? 's' : ''}` : 'No reviews yet'; }
+const salonReviews = (id) => S.reviews.filter((r) => r.salon === id && !r.hidden);
+/** A link that opens this salon or team member directly, for anyone, signed in or not. */
+async function shareProfile(kind, id, title) {
+  const url = new URL(location.href);
+  url.search = ''; url.hash = '';
+  url.searchParams.set(kind, id);
+  try {
+    if (navigator.share) return await navigator.share({ title, url: url.href });
+    await navigator.clipboard.writeText(url.href);
+    toast('Link copied');
+  } catch (e) {
+    if (e.name !== 'AbortError') openModal('Share this profile', field('Copy this link', input('share-link', url.href)));
+  }
+}
+const shareButton = (kind, id, title) => `<button type="button" class="btn alt small" data-title="${esc(title)}" onclick="shareProfile('${kind}','${id}',this.dataset.title)">Share</button>`;
 function salonHead(s) {
-  const count = S.reviews.filter((r) => r.salon === s.id && !r.hidden).length;
   const branches = siblings(s).filter((x) => role !== 'customer' || x.approved);
   return `<div class="salon-head"><h1>${esc(s.name)}</h1><p class="muted">${esc(s.category || 'Beauty salon')}</p><p>${esc(s.description)}</p>`
-    + `<div class="row wrap">${pill(s.rating ? `★ ${s.rating}${count ? ` (${count})` : ''}` : 'New')}</div></div>`
+    + `<div class="row wrap">${pill(ratingLabel(salonReviews(s.id)))}${s.approved ? shareButton('salon', s.id, `${s.name}, ${s.area}`) : ''}</div></div>`
     + (branches.length > 1 ? `<div class="branches" role="group" aria-label="Branches">${branches.map((b) => `<button type="button" class="${b.id === s.id ? 'on' : ''}" aria-pressed="${b.id === s.id}" onclick="openBranch('${b.id}')"><b>${esc(b.area)}</b><small>${b.main ? 'Main branch' : 'Branch'}</small></button>`).join('')}</div>` : '');
 }
 function salonTabs(s, owner) {
@@ -706,17 +722,17 @@ function providers(service) {
 function teamTab(s, owner) {
   const list = S.staff.filter((a) => a.salon === s.id && a.active);
   if (!list.length) return `<div class="empty">No team members yet.${owner && allowed('catalogue') ? '<br>' + button('Add a team member', 'staffModal()', 'btn small') : ''}</div>`;
-  return `<div class="grid cols2">${list.map((a) => { const r = ratingsFor(a.id); return `<button type="button" class="card stack person-card" onclick="openStaff('${a.id}')">${img(a.photo, 'avatar big', '')}<b>${esc(a.name)}</b><small>${esc(a.role || a.skills.join(' · '))}</small><small>${r.length ? `★ ${average(r)} (${r.length})` : ME.guest ? 'Sign in to see ratings' : 'No ratings yet'}</small></button>`; }).join('')}</div>`;
+  return `<div class="grid cols2">${list.map((a) => { const r = ratingsFor(a.id); return `<button type="button" class="card stack person-card" onclick="openStaff('${a.id}')">${img(a.photo, 'avatar big', '')}<b>${esc(a.name)}</b><small>${esc(a.role || a.skills.join(' · '))}</small><small>${ratingLabel(r)}</small></button>`; }).join('')}</div>`;
 }
 function reviewList(list, empty) {
-  return list.map((r) => `<div class="review"><b aria-label="${r.rating} out of 5">${stars(r.rating)}</b><p>${esc(r.text)}</p><small class="muted">${(r.staff || []).map((id) => staff(id)?.name).filter(Boolean).map(esc).join(', ')}</small>${role === 'customer' && !r.report ? button('Report', `reportReview('${r.booking}')`, 'textbtn') : ''}</div>`).join('') || `<small class="muted">${empty}</small>`;
+  return list.map((r) => `<div class="review"><b aria-label="${r.rating} out of 5">${stars(r.rating)}</b><p>${esc(r.text)}</p><small class="muted">${(r.staff || []).map((id) => staff(id)?.name).filter(Boolean).map(esc).join(', ')}</small>${role === 'customer' && !ME.guest && !r.report ? button('Report', `reportReview('${r.booking}')`, 'textbtn') : ''}</div>`).join('') || `<small class="muted">${empty}</small>`;
 }
-function reviewsTab(s) {
-  const list = S.reviews.filter((r) => r.salon === s.id && !r.hidden);
-  if (ME.guest) return `<div class="card">${button('Sign in to read reviews', 'signIn()', 'btn wide')}</div>`;
+/** The average, how many gave each number of stars, and what they wrote. */
+function reviewsPanel(list) {
   const bars = [5, 4, 3, 2, 1].map((n) => { const c = list.filter((r) => r.rating === n).length; return `<div class="rbar"><span>${n}★</span><i><b style="width:${list.length ? (c / list.length) * 100 : 0}%"></b></i><span>${c}</span></div>`; }).join('');
-  return `<div class="card stack">${list.length ? `<div class="row"><strong class="total">${average(list)}</strong><small>${list.length} reviews from completed visits</small></div><div>${bars}</div>` : ''}${reviewList(list.slice(0, 12), 'No reviews yet.')}</div>`;
+  return `<div class="card stack">${list.length ? `<div class="row"><strong class="total">${average(list)}</strong><small>${list.length} review${list.length > 1 ? 's' : ''} from completed visits</small></div><div>${bars}</div>` : ''}${reviewList(list.slice(0, 12), 'No reviews yet.')}</div>`;
 }
+const reviewsTab = (s) => reviewsPanel(salonReviews(s.id));
 function ownershipCard() {
   const b = S.workspace.business;
   if (!b) return '';
@@ -770,26 +786,27 @@ function staffPage() {
   const a = staff(staffId);
   if (!a) { return '<div class="empty">That team member is no longer listed.</div>'; }
   const own = role === 'seller' && a.salon === S.seller, reviews = ratingsFor(a.id);
-  const visits = own ? S.bookings.filter((b) => b.salon === a.salon && b.items.some((i) => i.staff === a.id) && b.status !== 'Cancelled') : [];
-  const upcoming = visits.filter((b) => b.date >= DAY && !['Completed', 'No-show'].includes(b.status)).sort((x, y) => (x.date + String(x.start).padStart(4, '0')).localeCompare(y.date + String(y.start).padStart(4, '0')));
-  const past = visits.filter((b) => b.status === 'Completed');
-  const tabs = [['services', 'Services'], ['hours', 'Hours'], ['reviews', 'Reviews'], ...(own ? [['visits', 'Appointments']] : [])];
+  const tabs = [['services', 'Services'], ['hours', 'Working hours'], ['reviews', 'Ratings and reviews']];
   if (!tabs.some(([id]) => id === staffTab)) staffTab = 'services';
   const panel = {
     services: () => staffServiceList(a),
     hours: () => staffHours(a),
-    reviews: () => `<div class="card stack">${ME.guest ? button('Sign in to read reviews', 'signIn()', 'btn alt') : reviewList(reviews.slice(0, 10), 'No reviews yet.')}</div>`,
-    visits: () => `<section class="grid cols2">${metric('Completed visits', past.length, 'From appointment records')}${metric('Upcoming', upcoming.length, 'Booked with this person')}</section>`
-      + `<div class="card stack section"><h3>Next appointments</h3>${upcoming.slice(0, 6).map((b) => `<div class="service"><div class="grow"><b>${esc(b.customer)}</b><small style="display:block">${pretty(b.date)}, ${fmt(b.start)} · ${b.items.map((i) => esc(i.name)).join(' + ')}</small></div>${button('Open', `bookingDetail('${b.id}')`, 'btn alt small')}</div>`).join('') || '<small class="muted">Nothing booked.</small>'}</div>`,
+    reviews: () => reviewsPanel(reviews),
   }[staffTab]();
   return `${button(icon('back') + (own ? ' Team' : ' Salon'), own ? "go('team')" : "go('salon')", 'backbtn')}`
-    + `<section class="card stack person-head">${img(a.photo, 'avatar huge', a.name)}<h1>${esc(a.name)}</h1><p class="muted">${esc(a.role || a.skills.join(' · '))} · ${esc(salon(a.salon)?.area || '')}</p><b>${reviews.length ? `★ ${average(reviews)} from ${reviews.length} review${reviews.length > 1 ? 's' : ''}` : ME.guest ? 'Sign in to see ratings' : 'No ratings yet'}</b>${own && a.phone ? `<a href="tel:${esc(a.phone)}">${esc(a.phone)}</a>` : ''}${own && allowed('catalogue') ? button('Edit details, services and schedule', `staffModal('${a.id}')`, 'btn alt') : ''}</section>`
+    + `<section class="card stack person-head">${img(a.photo, 'avatar huge', a.name)}<h1>${esc(a.name)}</h1><p class="muted">${esc(a.role || a.skills.join(' · '))} · ${esc(salon(a.salon)?.area || '')}</p><b>${ratingLabel(reviews)}</b>${salon(a.salon)?.approved && a.active ? shareButton('staff', a.id, `${a.name}, ${salon(a.salon).name}`) : ''}${own && a.phone ? `<a href="tel:${esc(a.phone)}">${esc(a.phone)}</a>` : ''}${own && allowed('catalogue') ? button('Edit details, services and schedule', `staffModal('${a.id}')`, 'btn alt') : ''}</section>`
     + `<section class="section"><div class="tabs" role="tablist">${tabs.map(([id, t]) => `<button type="button" role="tab" aria-selected="${staffTab === id}" onclick="setStaffTab('${id}')">${t}</button>`).join('')}</div><div role="tabpanel">${panel}</div></section>`;
 }
 
 // A link such as /?register opens the form, and a new salon lands on its documents.
 addEventListener('DOMContentLoaded', () => {
   if (role === 'customer' && /[?&]register\b/.test(location.search)) startRegistration();
+  // A shared link: ?salon=<id> or ?staff=<id>.
+  const q = new URLSearchParams(location.search), person = staff(q.get('staff')), shared = salon(person ? person.salon : q.get('salon'));
+  if (shared && (role === 'customer' || (role === 'seller' && shared.id === S.seller))) {
+    if (role === 'customer') { resetBooking(shared.id); }
+    if (person) openStaff(person.id); else if (role === 'seller') go('mysalon');
+  } else if (q.get('staff') || q.get('salon')) toast('That profile is not available here.');
   if (role === 'seller' && location.hash === '#documents') { history.replaceState(null, '', location.pathname + location.search); go('documents'); }
 });
 </script><script>window.__BB_APP="app"</script><script src="backend.js"></script><link rel="stylesheet" href="css/tokens.css"><link rel="stylesheet" href="css/components.css"><style>/* Unified page atmosphere: Home palette (#15101b -> #35006f -> #7136ac -> #d2b5ed -> #eeebef), evenly spaced stops so there is no visible edge; fully light before body copy. */
@@ -1148,7 +1165,7 @@ return `<article class="location-card"><div class="row between"><div><h3>Discove
 
 const DAYS=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 function salonInfo(s){let rv=S.reviews.filter(r=>r.salon===s.id&&!r.hidden),rows=[s.openTime!==undefined&&`Open ${fmt(s.openTime)} to ${fmt(s.closeTime)}`,s.closedDays?.length&&'Closed '+s.closedDays.map(d=>DAYS[d]).join(', '),s.address&&esc(s.address),s.phone&&esc(s.phone),s.email&&esc(s.email),s.confirmMode==='request'&&'The salon confirms each request',`Free cancellation until ${S.settings.cancelHours} hours before`,s.policyText&&esc(s.policyText)].filter(Boolean);return `<section class="section grid cols2"><div class="card stack"><h3>Good to know</h3>${rows.map(x=>`<small style="display:block">${x}</small>`).join('')}</div><div class="card stack"><h3>Reviews</h3>${rv.slice(0,5).map(r=>`<div><b>${'★'.repeat(r.rating)}</b><small style="display:block">${esc(r.text)}</small>${role==='customer'&&!r.report?button('Report',`reportReview('${r.booking}')`,'textbtn'):''}</div>`).join('')||`<small class="muted">${ME.guest?'Sign in to read reviews.':'No written reviews yet.'}</small>`}</div></section>`}
-function salonCard(s){let services=S.services.filter(x=>x.salon===s.id&&x.active&&!x.addonFor),prices=services.map(x=>x.price),today=services.some(x=>available(s.id,[x.id],DAY).length>0),saved=S.favorites.includes(s.id);return `<article class="card salon-card"><button class="tile-open" aria-label="Explore ${esc(s.name)}" onclick="resetBooking('${s.id}')"></button><div class="photo">${img(s.photo,'',s.name)}${pill(s.rating?'★ '+s.rating:'New')}</div><div class="body"><h3>${esc(s.name)}</h3><p class="muted">${esc(s.area)}${selectedLocation?' · '+kmTo(s.id):''}</p><div class="card-meta"><span class="pill ${today?'good':''}">${today?'Available today':services.length?'Check dates':'No services'}</span><small>${prices.length?`From <b>${money(Math.min(...prices))}</b>`:'Price unavailable'}</small></div></div></article>`}function upcoming(b){let s=salon(b.salon);return `<article class="booking-card"><div class="stack" style="gap:8px"><span class="eyebrow">Upcoming appointment</span><h3>${esc(b.items.map(i=>i.name).join(' + '))}</h3><small>${esc(s.name)} · ${esc(s.area)}</small><div class="row">${img(staff(b.items[0].staff)?.photo||'portrait1','avatar','')}<small>${esc(staff(b.items[0].staff)?.name||'Specialist')}</small></div></div><div class="right stack" style="gap:7px"><strong>${pretty(b.date)}</strong><div class="row">${icon('clock')}<b>${fmt(b.start)} – ${fmt(b.end)}</b></div>${pill(b.status,statusColor(b.status))}${b.delay?`<small>Estimated start ${fmt(estStart(b))} (${b.delay} min delay)</small>`:''}<div class="row between"><strong>${money(b.total)}</strong>${button(icon('arrow'),`bookingDetail('${b.id}')`,'textbtn')}</div></div></article>`}
+function salonCard(s){let services=S.services.filter(x=>x.salon===s.id&&x.active&&!x.addonFor),prices=services.map(x=>x.price),today=services.some(x=>available(s.id,[x.id],DAY).length>0),saved=S.favorites.includes(s.id);return `<article class="card salon-card"><button class="tile-open" aria-label="Explore ${esc(s.name)}" onclick="resetBooking('${s.id}')"></button><div class="photo">${img(s.photo,'',s.name)}${pill(s.rating?`★ ${s.rating} (${salonReviews(s.id).length})`:'New')}</div><div class="body"><h3>${esc(s.name)}</h3><p class="muted">${esc(s.area)}${selectedLocation?' · '+kmTo(s.id):''}</p><div class="card-meta"><span class="pill ${today?'good':''}">${today?'Available today':services.length?'Check dates':'No services'}</span><small>${prices.length?`From <b>${money(Math.min(...prices))}</b>`:'Price unavailable'}</small></div></div></article>`}function upcoming(b){let s=salon(b.salon);return `<article class="booking-card"><div class="stack" style="gap:8px"><span class="eyebrow">Upcoming appointment</span><h3>${esc(b.items.map(i=>i.name).join(' + '))}</h3><small>${esc(s.name)} · ${esc(s.area)}</small><div class="row">${img(staff(b.items[0].staff)?.photo||'portrait1','avatar','')}<small>${esc(staff(b.items[0].staff)?.name||'Specialist')}</small></div></div><div class="right stack" style="gap:7px"><strong>${pretty(b.date)}</strong><div class="row">${icon('clock')}<b>${fmt(b.start)} – ${fmt(b.end)}</b></div>${pill(b.status,statusColor(b.status))}${b.delay?`<small>Estimated start ${fmt(estStart(b))} (${b.delay} min delay)</small>`:''}<div class="row between"><strong>${money(b.total)}</strong>${button(icon('arrow'),`bookingDetail('${b.id}')`,'textbtn')}</div></div></article>`}
 const catList=()=>S.categories||['Hair','Nails','Skin','Makeup','Wellness'];let filters={price:'',rating:'',date:'',sort:'recommended'};
 const recentKey=()=>'bb-recent:'+S.profile.email;function recentSearches(){try{return JSON.parse(localStorage.getItem(recentKey()))||[]}catch(_){return[]}}
 function search(q){query=q.trim();if(query)try{localStorage.setItem(recentKey(),JSON.stringify([query,...recentSearches().filter(x=>x.toLowerCase()!==query.toLowerCase())].slice(0,5)))}catch(_){}go('discover')}

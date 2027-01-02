@@ -1,5 +1,5 @@
 // ---------- persistence (localStorage, shared by every frame of the demo) ----------
-const KEY = 'bb-demo-v2';
+const KEY = 'bb-demo-v3';
 const ROLE_USER = { customer: 'u-customer', seller: 'u-seller', admin: 'u-admin', customer2: 'u-customer2' };
 let memory = null;
 function open() {
@@ -116,7 +116,7 @@ window.fetch = (input, init) => {
 };
 
 window.BB = {
-  reset() { try { localStorage.removeItem(KEY); localStorage.removeItem('bb-demo-v1'); } catch {} memory = null; },
+  reset() { try { localStorage.removeItem(KEY); localStorage.removeItem('bb-demo-v1'); localStorage.removeItem('bb-demo-v2'); } catch {} memory = null; },
   roles: Object.keys(ROLE_USER),
 };
 
